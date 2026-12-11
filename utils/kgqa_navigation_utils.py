@@ -3,7 +3,11 @@
 from random import Random
 from typing import Any
 
-from utils.graph_utils import generate_multi_answer_paths_from_source
+from utils.graph_utils import (
+    action_destination,
+    generate_multi_answer_paths_from_source,
+    path_terminal_entity,
+)
 from utils.kgqa_data_utils import (
     get_row_value,
     normalize_answer_entities,
@@ -45,8 +49,9 @@ def validate_executed_path(
     start_entity: EntityId,
     final_entity: EntityId | None,
     all_triplets: TripletSet,
+    bidirectional: bool = False,
 ) -> StatusInfo:
-    """Check that an executed navigation path is directed and present in the KG."""
+    """Check traversal continuity and canonical KG membership."""
     current = start_entity
     violations = []
     for edge_index, edge in enumerate(predicted_path):
@@ -57,14 +62,18 @@ def validate_executed_path(
                 'type': 'missing_from_kg',
                 'triplet': triplet,
             })
-        if triplet[0] != current:
+        try:
+            current = action_destination(current, triplet, bidirectional)
+        except ValueError:
             violations.append({
                 'edge_index': edge_index,
                 'type': 'current_entity_mismatch',
                 'expected_head': current,
                 'triplet': triplet,
             })
-        current = triplet[2]
+            # Preserve legacy invalid-path diagnostics for directed runs.
+            if not bidirectional:
+                current = triplet[2]
 
     if final_entity is not None and current != final_entity:
         violations.append({
@@ -83,23 +92,38 @@ def validate_executed_path(
 def get_gold_candidate_paths(
     row: object,
     relation_index: RelationIndex,
+    bidirectional: bool = False,
 ) -> PathList:
     """Return complete candidate gold paths for one QA row."""
     paths: PathList = []
-    if 'Paths' in row and row['Paths'] != '':
-        paths = normalize_reference_paths(row['Paths'])
-    elif 'Path-Key' in row and row['Path-Key'] != '':
-        relation_chain = normalize_relation_chain(row['Path-Key'])
+    path_value = get_row_value(row, 'Paths') or get_row_value(row, 'Path')
+    chain_value = get_row_value(row, 'Path-Key') or get_row_value(row, 'Rel-Key')
+    if path_value:
+        paths = normalize_reference_paths(path_value)
+    elif chain_value:
+        relation_chain = normalize_relation_chain(chain_value)
         if relation_chain is not None:
             paths = generate_multi_answer_paths_from_source(
                 source_entity=row['Source-Entity'],
                 rel_list=relation_chain,
                 relation_index=relation_index,
+                bidirectional=bidirectional,
+                directions=normalize_relation_chain(get_row_value(row, 'Direction')) if bidirectional else None,
             )
 
     answer_entities = normalize_answer_entities(row['Answer-Entity']) if 'Answer-Entity' in row else set()
     if answer_entities:
-        paths = [path for path in paths if path and path[-1][2] in answer_entities]
+        valid_paths = []
+        for path in paths:
+            if not path:
+                continue
+            try:
+                terminal = path_terminal_entity(row['Source-Entity'], path, bidirectional)
+            except ValueError:
+                continue
+            if terminal in answer_entities:
+                valid_paths.append(path)
+        paths = valid_paths
     return paths
 
 
@@ -178,18 +202,18 @@ def is_executable_gold_path(
     start_node: EntityId,
     path: TripletList,
     outgoing_index: OutgoingIndex,
+    bidirectional: bool = False,
 ) -> bool:
-    """Check that every gold edge is a legal directed action from the current entity."""
+    """Check that every gold edge is a legal action from the current entity."""
     current_entity = start_node
     for triplet in path:
         triplet = tuple(triplet)
-        actions = sorted(
-            outgoing_index.get(current_entity, []),
-            key=lambda action: (action[1], action[2]),
-        )
-        if triplet[0] != current_entity or triplet not in actions:
+        if triplet not in outgoing_index.get(current_entity, []):
             return False
-        current_entity = triplet[2]
+        try:
+            current_entity = action_destination(current_entity, triplet, bidirectional)
+        except ValueError:
+            return False
     return bool(path)
 
 
@@ -199,6 +223,7 @@ def sample_navigation_demonstrations(
     relation_index: RelationIndex,
     n_shots: int,
     seed: int,
+    bidirectional: bool = False,
 ) -> NavigationDemonstrationList:
     """Sample executable complete train trajectories for n-shot navigation prompts."""
     if n_shots == 0:
@@ -220,9 +245,9 @@ def sample_navigation_demonstrations(
         row = train_df.iloc[row_position]
         start_node = row['Source-Entity']
         executable_paths: PathList = []
-        for candidate_path in get_gold_candidate_paths(row, relation_index):
+        for candidate_path in get_gold_candidate_paths(row, relation_index, bidirectional):
             path = [tuple(triplet) for triplet in candidate_path]
-            if is_executable_gold_path(start_node, path, outgoing_index):
+            if is_executable_gold_path(start_node, path, outgoing_index, bidirectional):
                 executable_paths.append(path)
 
         if not executable_paths:

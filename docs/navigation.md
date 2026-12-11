@@ -79,3 +79,9 @@ Use `--show-navigation` or `--show-actions` to print prompts, model responses, v
 - `random` is reproducible for the same seed, question, step, stage, and current entity.
 
 For the exact paper experiment settings, see [Reproducibility](reproducibility.md).
+
+## Bidirectional navigation
+
+Use `--bidirectional` to expose both incoming and outgoing edges as legal actions. The default remains outgoing-only. Each action is the original KG triplet `(head, relation, tail)`; incoming actions move to the head, not a synthetic inverse edge. Paths remain ordered lists of canonical triplets, and PED, RED, F1_SG, and F1_REL retain their original definitions. Relation-first navigation groups by the original relation ID and displays the available forward/backward counts before destination selection.
+
+CWQ-style QA files can use `Path` (a list of canonical paths), `Rel-Key` (a relation sequence), and optional `Direction` (a sequence of `->`/`<-` traversal markers). Explicit reference paths take precedence over reconstruction. Direction annotations are used for reference reconstruction only, not exposed to the model at inference. For the supplied CWQ Composition data use `--qa-file-prefix cwq --hops n --bidirectional --max-navigation-steps 5` with the appropriate dataset directory and ID column names. Bidirectional result filenames contain `_bidirectional` and the configuration records graph directionality.
