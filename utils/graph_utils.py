@@ -11,6 +11,7 @@ from utils.kgqa_types import (
     PathList,
     RelationChain,
     RelationIndex,
+    Triplet,
     TripletCollection,
     TripletList,
     TripletSet,
@@ -40,21 +41,44 @@ def build_incidence_index(full_graph: TripletCollection) -> Tuple[IncidenceIndex
 
     return incidence, neighbors
 
+def action_destination(current_entity: EntityId, triplet: Triplet, bidirectional: bool = False) -> EntityId:
+    """Return the other endpoint of a legal action without changing its KG direction."""
+    head, _, tail = triplet
+    if current_entity == head:
+        return tail
+    if bidirectional and current_entity == tail:
+        return head
+    raise ValueError(f"Triplet {triplet!r} is not traversable from {current_entity!r}.")
+
+
+def action_sort_key(current_entity: EntityId, triplet: Triplet) -> tuple:
+    """Stable relation/destination ordering, with canonical endpoints as tie-breakers."""
+    return (triplet[1], action_destination(current_entity, triplet, True), triplet[0], triplet[2])
+
+
+def path_terminal_entity(start_entity: EntityId, path: Path, bidirectional: bool = False) -> EntityId:
+    """Replay a canonical path in traversal order to recover its terminal entity."""
+    current = start_entity
+    for triplet in path:
+        current = action_destination(current, triplet, bidirectional)
+    return current
+
+
 def build_outgoing_index(
     full_graph: TripletCollection,
+    bidirectional: bool = False,
 ) -> OutgoingIndex:
-    """Index directed triplets by their head entity.
-
-    The returned lists are sorted so that action indices remain stable across
-    runs. Only edges directed from head to tail are included for each entity.
-    """
+    """Index legal actions by current entity; canonical triplets are never reversed."""
     outgoing = defaultdict(list)
 
     for head, relation, tail in full_graph:
-        outgoing[head].append((head, relation, tail))
+        triplet = (head, relation, tail)
+        outgoing[head].append(triplet)
+        if bidirectional and head != tail:
+            outgoing[tail].append(triplet)
 
-    for head in outgoing:
-        outgoing[head].sort(key=lambda triplet: (triplet[1], triplet[2]))
+    for entity in outgoing:
+        outgoing[entity].sort(key=lambda triplet: action_sort_key(entity, triplet))
 
     return outgoing
 
@@ -67,6 +91,7 @@ def get_outgoing_edges(
 
 def build_relation_index(
     full_graph: TripletCollection,
+    bidirectional: bool = False,
 ) -> RelationIndex:
     """
     Builds an index for quick lookup of triplets based on their relation and head entity.
@@ -81,10 +106,12 @@ def build_relation_index(
 
     for h, r, t in full_graph:
         relation_index.setdefault(r, {}).setdefault(h, []).append((h, r, t))
+        if bidirectional and h != t:
+            relation_index[r].setdefault(t, []).append((h, r, t))
 
     for relation_heads in relation_index.values():
-        for head in relation_heads:
-            relation_heads[head].sort(key=lambda triplet: triplet[2])
+        for entity in relation_heads:
+            relation_heads[entity].sort(key=lambda triplet: action_sort_key(entity, triplet))
 
     return relation_index
 
@@ -97,14 +124,15 @@ class Grapher:
     only when demonstrations or semantic path-fidelity evaluation request it.
     """
 
-    def __init__(self, full_graph: TripletCollection) -> None:
+    def __init__(self, full_graph: TripletCollection, bidirectional: bool = False) -> None:
         self.full_graph = full_graph
+        self.bidirectional = bidirectional
         self._relation_index: Optional[RelationIndex] = None
 
     def get_relation_index(self) -> RelationIndex:
         """Build and cache the relation/head index on first use."""
         if self._relation_index is None:
-            self._relation_index = build_relation_index(self.full_graph)
+            self._relation_index = build_relation_index(self.full_graph, self.bidirectional)
         return self._relation_index
 
     def clear_relation_index(self) -> None:
@@ -116,6 +144,7 @@ class Grapher:
         start_entity: EntityId,
         relation_chain: RelationChain,
         target_entities: Optional[Set[EntityId]] = None,
+        directions: Optional[list[str]] = None,
     ) -> PathList:
         """Enumerate paths following an exact directed relation sequence.
 
@@ -130,17 +159,24 @@ class Grapher:
         relation_index = self.get_relation_index()
         frontier: list[tuple[EntityId, Path]] = [(start_entity, [])]
 
-        for relation in relation_chain:
+        if directions is not None and (
+            len(directions) != len(relation_chain) or any(d not in {"->", "<-"} for d in directions)
+        ):
+            raise ValueError("Directions must align with the relation chain.")
+
+        for step, relation in enumerate(relation_chain):
             next_frontier: list[tuple[EntityId, Path]] = []
             seen_paths = set()
             for current_entity, current_path in frontier:
                 for triplet in relation_index.get(relation, {}).get(current_entity, []):
+                    if directions is not None and current_entity != triplet[0 if directions[step] == "->" else 2]:
+                        continue
                     next_path = current_path + [triplet]
                     path_key = tuple(next_path)
                     if path_key in seen_paths:
                         continue
                     seen_paths.add(path_key)
-                    next_frontier.append((triplet[2], next_path))
+                    next_frontier.append((action_destination(current_entity, triplet, self.bidirectional), next_path))
             frontier = next_frontier
             if not frontier:
                 break
@@ -393,6 +429,8 @@ def generate_multi_answer_paths_from_source(
     source_entity: EntityId,
     rel_list: RelationChain,
     relation_index: RelationIndex,
+    bidirectional: bool = False,
+    directions: Optional[list[str]] = None,
 ) -> PathList:
     """
     Generate continuous paths that start from the same source entity, follow the same
@@ -411,6 +449,11 @@ def generate_multi_answer_paths_from_source(
     if not rel_list:
         return []
 
+    if directions is not None and (
+        len(directions) != len(rel_list) or any(d not in {"->", "<-"} for d in directions)
+    ):
+        raise ValueError("Directions must align with the relation chain.")
+
     candidate_paths: PathList = []
 
     def dfs(step_idx: int, current_entity: EntityId, current_path: Path) -> None:
@@ -422,14 +465,12 @@ def generate_multi_answer_paths_from_source(
         next_triplets = relation_index.get(next_relation, {}).get(current_entity, [])
 
         for triplet in next_triplets:
+            if directions is not None and current_entity != triplet[0 if directions[step_idx] == "->" else 2]:
+                continue
             current_path.append(triplet)
-            dfs(step_idx + 1, triplet[2], current_path)
+            dfs(step_idx + 1, action_destination(current_entity, triplet, bidirectional), current_path)
             current_path.pop()
 
-    first_relation = rel_list[0]
-    first_triplets = relation_index.get(first_relation, {}).get(source_entity, [])
-
-    for first_triplet in first_triplets:
-        dfs(1, first_triplet[2], [first_triplet])
+    dfs(0, source_entity, [])
 
     return candidate_paths

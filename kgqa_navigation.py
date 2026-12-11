@@ -137,6 +137,8 @@ def get_reference_paths(row, graph_scope=False):
         return flatten_reference_paths(row['Multi-Paths'])
     if 'Paths' in row and row['Paths'] != '':
         return flatten_reference_paths(row['Paths'])
+    if 'Path' in row and row['Path'] != '':
+        return flatten_reference_paths(row['Path'])
     return []
 
 
@@ -148,6 +150,11 @@ def get_reference_relation_chains(row, reference_paths=None):
             return chains
     if 'Path-Key' in row and row['Path-Key'] != '':
         chains = normalize_relation_chains(row['Path-Key'])
+        if chains:
+            return chains
+
+    if 'Rel-Key' in row and row['Rel-Key'] != '':
+        chains = normalize_relation_chains(row['Rel-Key'])
         if chains:
             return chains
 
@@ -376,6 +383,8 @@ def parse_args():
     parser.add_argument('--max-actions', type=int, default=None,
                         help=('Optional cap for the number of options shown in a single prompt. '
                               'If exceeded, only the first N sorted options are shown to the LLM.'))
+    parser.add_argument('--bidirectional', action='store_true',
+                        help='Allow traversal of both endpoints of canonical KG triplets.')
     parser.add_argument('--max-actions-policy', default='first', choices=['first', 'random', 'question-aware'], help='Policy used when --max-actions is exceeded.')
     parser.add_argument('--max-navigation-steps', type=int, default=4,
                         help='Maximum number of graph edges the model may traverse before termination.')
@@ -470,8 +479,8 @@ if __name__ == '__main__':
 
     all_triplets_df = load_triplets(triplet_file)
     all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
-    outgoing_index = build_outgoing_index(all_triplets) # TODO: Add an option to build bidirectional index for other datasets. For now, only outgoing edges are used for MQuAKE and kinship.
-    grapher = Grapher(all_triplets)
+    outgoing_index = build_outgoing_index(all_triplets, bidirectional=args.bidirectional)
+    grapher = Grapher(all_triplets, bidirectional=args.bidirectional)
     relation_index = grapher.get_relation_index() if args.n_shots > 0 else {}
 
     qa_all_df = load_pandas(qa_file)
@@ -524,6 +533,7 @@ if __name__ == '__main__':
         relation_index=relation_index,
         n_shots=args.n_shots,
         seed=args.seed,
+        bidirectional=args.bidirectional,
     )
     demonstration_prefix = client.format_navigation_demonstrations(
         demonstrations=demonstration_records,
@@ -533,6 +543,7 @@ if __name__ == '__main__':
         demo_history_mode=args.demo_history_mode,
         demo_max_actions=args.demo_max_actions,
         seed=args.seed,
+        bidirectional=args.bidirectional,
     )
     # Demonstration construction is complete; semantic test evaluation can rebuild
     # this index lazily later if a multi-answer row actually requires it.
@@ -587,6 +598,7 @@ if __name__ == '__main__':
                 demonstration_prefix=demonstration_prefix,
                 n_shots=args.n_shots,
                 trace=pbar.write if args.show_navigation else None,
+                bidirectional=args.bidirectional,
             )
 
             predicted_path = status_info.get('predicted_path', [])
@@ -600,6 +612,8 @@ if __name__ == '__main__':
             reference_paths = get_reference_paths(row, graph_scope=False)
             graph_reference_paths = get_reference_paths(row, graph_scope=True)
             relation_chains = get_reference_relation_chains(row, reference_paths)
+            directions = _parse_literal(get_row_value(row, 'Direction')) if args.bidirectional else None
+            directions = directions or None
             reference_path_source = 'dataset_paths' if reference_paths else None
             graph_reference_path_source = 'graph_dataset_paths' if graph_reference_paths else None
 
@@ -614,6 +628,7 @@ if __name__ == '__main__':
                         start_entity=start_node,
                         relation_chain=relation_chain,
                         target_entities=valid_answer_entities,
+                        directions=directions,
                     ):
                         key = tuple(tuple(edge) for edge in path)
                         if key not in seen_paths:
@@ -631,6 +646,7 @@ if __name__ == '__main__':
                         start_entity=start_node,
                         relation_chain=relation_chain,
                         target_entities=graph_answer_entities,
+                        directions=directions,
                     ):
                         key = tuple(tuple(edge) for edge in path)
                         if key not in seen_paths:
@@ -719,6 +735,7 @@ if __name__ == '__main__':
                 start_node,
                 final_entity,
                 all_triplets,
+                bidirectional=args.bidirectional,
             )
             episode = {
                 'question_index': question_number,
@@ -940,11 +957,12 @@ if __name__ == '__main__':
     max_actions_suffix = (f"_maxactions{args.max_actions}_pol{args.max_actions_policy}"
                           if args.max_actions is not None else '_fullactions')
     structured_suffix = '_structured' if args.structured_output else '_unstructured'
+    direction_suffix = '_bidirectional' if args.bidirectional else ''
     results_file = os.path.join(
         result_path,
         f"results_{args.hops}hop_{model_name}_{args.navigation_approach}_mem{args.memory_approach}_"
         f"steps{args.max_navigation_steps}{hybrid_suffix}"
-        f"{max_actions_suffix}{structured_suffix}{question_limit_suffix}_seed{args.seed}.json",
+        f"{max_actions_suffix}{structured_suffix}{direction_suffix}{question_limit_suffix}_seed{args.seed}.json",
     )
 
     payload = {
@@ -977,7 +995,7 @@ if __name__ == '__main__':
             'hybrid_threshold': args.hybrid_threshold,
             'max_parse_retries': args.max_parse_retries,
             'structured_output': args.structured_output,
-            'graph_directionality': 'outgoing',
+            'graph_directionality': 'bidirectional' if args.bidirectional else 'outgoing',
             'title_mapping': title_mapping_status,
             'max_questions': args.max_questions,
             'has_family_metadata': has_family_metadata,
