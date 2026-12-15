@@ -87,6 +87,11 @@ def parse_args():
         help="Include runs created with --max-questions.",
     )
 
+    parser.add_argument(
+        "--include-annotation",
+        action="store_true",
+        help="Include gold-annotation sanity checks (excluded by default).",
+    )
     return parser.parse_args()
 
 
@@ -148,6 +153,10 @@ def make_row(
             config.get("requested_prompting_approach"),
         ),
         "Format": output_format(config),
+        "GraphSource": config.get("graph_source", "full"),
+        "EntityDisplay": config.get("entity_display", "legacy"),
+        "RelationDisplay": config.get("relation_display", "legacy"),
+        "PromptFingerprint": config.get("prompt_fingerprint", "legacy"),
         "Hop": section_name,
         "N": section_stats.get("running_count"),
         "Correct": answer_stats.get(
@@ -293,6 +302,9 @@ def main():
         if config.get("dataset") != args.dataset:
             continue
 
+        if not args.include_annotation and config.get("graph_source") == "annotation":
+            continue
+
         # Skip sample/debug runs by default.
         if (
             not args.include_partial
@@ -375,6 +387,10 @@ def main():
         "Model",
         "Prompting",
         "Format",
+        "GraphSource",
+        "EntityDisplay",
+        "RelationDisplay",
+        "PromptFingerprint",
         "Hop",
         "N",
         "Correct",

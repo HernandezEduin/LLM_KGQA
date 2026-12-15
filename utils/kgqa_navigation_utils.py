@@ -5,11 +5,13 @@ from typing import Any
 
 from utils.graph_utils import (
     action_destination,
+    build_outgoing_index,
     generate_multi_answer_paths_from_source,
     path_terminal_entity,
 )
 from utils.kgqa_data_utils import (
     get_row_value,
+    get_annotation_paths,
     normalize_answer_entities,
     normalize_reference_paths,
     normalize_relation_chain,
@@ -89,18 +91,39 @@ def validate_executed_path(
     }
 
 
+def build_annotation_graph(row: object, bidirectional: bool = False) -> TripletSet:
+    """Build a fresh graph from this row's explicit canonical reference paths only.
+
+    Relation-only annotations cannot determine concrete edges without consulting a KG.
+    Reject missing or invalid paths rather than silently using the full graph.
+    """
+    paths = get_annotation_paths(row)
+    question_id = get_row_value(row, 'Question-Number', get_row_value(row, 'Question'))
+    if not paths:
+        raise ValueError(f"Question {question_id!r}: annotation mode requires explicit Path/Paths/Multi-Paths.")
+    start = row['Source-Entity']
+    answers = normalize_answer_entities(row['Answer-Entity'])
+    graph: TripletSet = set()
+    for path in paths:
+        try:
+            terminal = path_terminal_entity(start, path, bidirectional)
+        except ValueError as exc:
+            raise ValueError(f"Question {question_id!r}: non-executable annotated path.") from exc
+        if terminal not in answers:
+            raise ValueError(f"Question {question_id!r}: annotated path does not reach a released answer.")
+        graph.update(path)
+    return graph
+
+
 def get_gold_candidate_paths(
     row: object,
     relation_index: RelationIndex,
     bidirectional: bool = False,
 ) -> PathList:
     """Return complete candidate gold paths for one QA row."""
-    paths: PathList = []
-    path_value = get_row_value(row, 'Paths') or get_row_value(row, 'Path')
+    paths = get_annotation_paths(row)
     chain_value = get_row_value(row, 'Path-Key') or get_row_value(row, 'Rel-Key')
-    if path_value:
-        paths = normalize_reference_paths(path_value)
-    elif chain_value:
+    if not paths and chain_value:
         relation_chain = normalize_relation_chain(chain_value)
         if relation_chain is not None:
             paths = generate_multi_answer_paths_from_source(
@@ -190,10 +213,9 @@ def get_navigation_demonstration_hop_hint(row: object) -> int:
         if relation_chain is not None:
             return len(relation_chain)
 
-    if 'Paths' in row and row['Paths'] != '':
-        paths = normalize_reference_paths(row['Paths'])
-        if paths:
-            return max(len(path) for path in paths)
+    paths = get_annotation_paths(row)
+    if paths:
+        return max(len(path) for path in paths)
 
     return 0
 
@@ -224,6 +246,7 @@ def sample_navigation_demonstrations(
     n_shots: int,
     seed: int,
     bidirectional: bool = False,
+    annotation_only: bool = False,
 ) -> NavigationDemonstrationList:
     """Sample executable complete train trajectories for n-shot navigation prompts."""
     if n_shots == 0:
@@ -244,10 +267,18 @@ def sample_navigation_demonstrations(
     for row_position in row_positions:
         row = train_df.iloc[row_position]
         start_node = row['Source-Entity']
+        demo_outgoing = outgoing_index
+        annotation_graph = None
+        if annotation_only:
+            if not get_annotation_paths(row):
+                skipped_rows += 1
+                continue
+            annotation_graph = build_annotation_graph(row, bidirectional)
+            demo_outgoing = build_outgoing_index(annotation_graph, bidirectional)
         executable_paths: PathList = []
         for candidate_path in get_gold_candidate_paths(row, relation_index, bidirectional):
             path = [tuple(triplet) for triplet in candidate_path]
-            if is_executable_gold_path(start_node, path, outgoing_index, bidirectional):
+            if is_executable_gold_path(start_node, path, demo_outgoing, bidirectional):
                 executable_paths.append(path)
 
         if not executable_paths:
@@ -265,6 +296,8 @@ def sample_navigation_demonstrations(
             'path': selected_path,
             'path_length': len(selected_path),
         })
+        if annotation_graph is not None:
+            demonstrations[-1]['annotation_triplets'] = sorted(annotation_graph)
         if len(demonstrations) == n_shots:
             break
 

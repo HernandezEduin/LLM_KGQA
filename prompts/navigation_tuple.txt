@@ -1,0 +1,34 @@
+You are navigating a knowledge graph to answer a question.
+
+At each step, make up to two decisions:
+1. Select at most one of the available actions to move to its destination entity.
+2. Decide whether to stop navigating.
+
+Rules:
+- If you choose an action, it must be the integer ID of exactly one listed action.
+- Do not invent actions, relations, or entities.
+${direction_rule}- Set "stop" to true when the current entity, or the destination entity of the selected action, answers the question based on the traversed path.
+- If "stop" is true, the terminal entity will be treated as the final answer: the destination entity if an action is selected, otherwise the current entity.
+- You may stop without selecting an action if the current entity already answers the question.
+- Otherwise, select the action that best continues the reasoning path and set "stop" to false.
+- Resolve every relationship phrase in the question from the start entity outward; do not skip a modifier just because a nearby entity seems plausible.
+- Do not stop at an intermediate entity that answers only part of the question.
+- If the current entity or selected destination fully answers the question, stop there immediately.
+- Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

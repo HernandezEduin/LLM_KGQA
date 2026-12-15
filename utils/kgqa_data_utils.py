@@ -25,14 +25,30 @@ def normalize_reference_paths(value: object) -> PathList:
             and not any(isinstance(part, (list, tuple, dict, set)) for part in item)
         )
 
-    if all(is_triplet(edge) for edge in value):
-        return [[tuple(edge) for edge in value]]
-
     candidates = []
-    for path in value:
-        if isinstance(path, (list, tuple)) and all(is_triplet(edge) for edge in path):
-            candidates.append([tuple(edge) for edge in path])
+
+    def visit(item):
+        if not isinstance(item, (list, tuple)) or not item:
+            return
+        if all(is_triplet(edge) for edge in item):
+            candidates.append([tuple(edge) for edge in item])
+        else:
+            for child in item:
+                visit(child)
+
+    visit(value)
     return candidates
+
+
+def get_annotation_paths(row: object) -> PathList:
+    """Return only explicit released paths for this question, never graph-expanded paths."""
+    for column in ("Multi-Paths", "Paths", "Path"):
+        value = get_row_value(row, column)
+        if isinstance(value, (list, tuple)) or (isinstance(value, str) and value.strip()):
+            paths = normalize_reference_paths(value)
+            if paths:
+                return paths
+    return []
 
 
 def normalize_relation_chain(value: object) -> RelationChain | None:

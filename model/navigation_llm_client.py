@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Tuple, TypeVar
 
 from model.base_llm_client import BaseLLMKGQAClient
 from utils.action_selection import select_options
-from utils.graph_utils import action_destination, action_sort_key
+from utils.graph_utils import action_destination, action_sort_key, build_outgoing_index
 from utils.kgqa_types import (
     EntityId,
     EntityTitleMap,
@@ -27,6 +27,7 @@ from utils.kgqa_types import (
     TripletList,
 )
 from utils.kgqa_utils import translate_path
+from utils.navigation_prompt import DISPLAY_MODES, NavigationPromptStyle, format_reference
 
 
 OptionT = TypeVar("OptionT")
@@ -35,8 +36,31 @@ OptionT = TypeVar("OptionT")
 class NavigationLLMKGQAClient(BaseLLMKGQAClient):
     """LLM client for iterative knowledge-graph navigation KGQA experiments."""
 
-    @staticmethod
+    def __init__(self, *args, entity_display="hybrid", relation_display="hybrid",
+                 prompt_dir=None, **kwargs):
+        if entity_display not in DISPLAY_MODES or relation_display not in DISPLAY_MODES:
+            raise ValueError("Entity and relation display must be hybrid, title, or id.")
+        self.entity_display = entity_display
+        self.relation_display = relation_display
+        self.prompt_style = NavigationPromptStyle(prompt_dir)
+        super().__init__(*args, **kwargs)
+
+    def _format_entity_reference(self, entity, entity_title):
+        return format_reference(entity, entity_title, self.entity_display)
+
+    def _format_relation_reference(self, relation, relation_title):
+        return format_reference(relation, relation_title, self.relation_display)
+
+    def _format_triplet(self, triplet, entity_title, relation_title):
+        head, relation, tail = triplet
+        return (
+            f"({self._format_entity_reference(head, entity_title)}, "
+            f"{self._format_relation_reference(relation, relation_title)}, "
+            f"{self._format_entity_reference(tail, entity_title)})"
+        )
+
     def _format_navigation_history(
+        self,
         history: TripletList,
         entity_title: EntityTitleMap,
         relation_title: RelationTitleMap,
@@ -57,12 +81,11 @@ class NavigationLLMKGQAClient(BaseLLMKGQAClient):
         if not include_history:
             return "  (not shown)"
 
-        readable_history = translate_path(history, entity_title, relation_title)
-        if not readable_history:
+        if not history:
             return "  (none)"
         return "\n".join(
-            f"  {index}. ({head}, {relation}, {tail})"
-            for index, (head, relation, tail) in enumerate(readable_history)
+            f"  {index}. {self._format_triplet(edge, entity_title, relation_title)}"
+            for index, edge in enumerate(history)
         )
 
     @staticmethod
@@ -331,52 +354,19 @@ class NavigationLLMKGQAClient(BaseLLMKGQAClient):
             else "question, start entity, current entity, and available actions"
         )
 
-        template = (
-            "You are navigating a knowledge graph to answer a question.\n\n"
-
-            "At each step, make up to two decisions:\n"
-            "1. Select at most one of the available actions to move to its destination entity.\n"
-            "2. Decide whether to stop navigating.\n\n"
-
-            "Rules:\n"
-            "- If you choose an action, it must be the integer ID of exactly one listed action.\n"
-            "- Do not invent actions, relations, or entities.\n"
-            + ("- Actions keep the original (head, relation, tail) direction. Move to the other endpoint, as indicated by the traversal direction and destination.\n" if bidirectional else "")
-            +
-            "- Set \"stop\" to true when the current entity, or the destination entity of the "
-            "selected action, answers the question based on the traversed path.\n"
-            "- If \"stop\" is true, the terminal entity will be treated as the final answer: "
-            "the destination entity if an action is selected, otherwise the current entity.\n"
-            "- You may stop without selecting an action if the current entity already answers the question.\n"
-            "- Otherwise, select the action that best continues the reasoning path and set \"stop\" to false.\n"
-            "- Resolve every relationship phrase in the question from the start entity outward; do not skip a "
-            "modifier just because a nearby entity seems plausible.\n"
-            "- Do not stop at an intermediate entity that answers only part of the question.\n"
-            "- If the current entity or selected destination fully answers the question, stop there immediately; "
-            # "do not move onward to occupation, instance of, subclass of, family name, description source, "
-            # "category, or other metadata unless the question asks for that.\n"
-            # "- Prefer actions whose relation label resolves the next unmet phrase in the question; avoid generic "
-            # "metadata actions unless they are directly requested.\n"
-            f"- Base your decision only on the {evidence_scope}.\n\n"
-
-            "Return exactly one JSON object and NOTHING ELSE.\n"
-            "Move and continue: {\"action\": 0, \"stop\": false}\n"
-            "Move and stop: {\"action\": 0, \"stop\": true}\n"
-            "Stop at current entity: {\"action\": null, \"stop\": true}\n\n"
-
-            f"{demonstrations_str}"
-            f"{actual_question_header}"
-            f"Question: {question}\n"
-            f"Start entity: {start_entity_str}\n"
-            f"Current entity: {current_entity_str}\n"
-            f"Step: {step} / {max_steps}\n\n"
-
-            "Traversed path:\n"
-            f"{history_str}\n\n"
-
-            "Available actions:\n"
-            f"{actions_str}\n"
-            f"{selected_action_prompt}"
+        direction_rule = (
+            "- Actions keep the original (head, relation, tail) direction. "
+            "Move to the other endpoint, as indicated by the traversal direction and destination.\n"
+            if bidirectional else ""
+        )
+        template = self.prompt_style.render(
+            "tuple",
+            direction_rule=direction_rule, evidence_scope=evidence_scope,
+            demonstrations_str=demonstrations_str, actual_question_header=actual_question_header,
+            question=question, start_entity_str=start_entity_str,
+            current_entity_str=current_entity_str, step=step, max_steps=max_steps,
+            history_str=history_str, actions_str=actions_str,
+            selected_action_prompt=selected_action_prompt,
         )
         return template, history_str
 
@@ -465,32 +455,12 @@ class NavigationLLMKGQAClient(BaseLLMKGQAClient):
             else "question, start entity, current entity, and available relations"
         )
 
-        template = (
-            "You are navigating a knowledge graph to answer a question.\n\n"
-            "This is the relation-selection stage. Choose one available relation to continue, "
-            "or stop at the current entity if it already answers the question.\n\n"
-            "Rules:\n"
-            "- If you choose a relation, it must be the integer ID of exactly one listed relation.\n"
-            "- Do not invent relations or entities.\n"
-            "- Set \"stop\" to true only when the current entity fully answers the question.\n"
-            "- Do not stop at an intermediate entity that answers only part of the question.\n"
-            "- Resolve every relationship phrase in the question from the start entity outward; do not skip a "
-            "modifier just because a nearby entity seems plausible.\n"
-            "- If you select a relation, set \"stop\" to false; the controller will then ask for a destination entity.\n"
-            "- Prefer a relation that resolves the next unmet phrase in the question; avoid generic metadata "
-            "relations unless they are directly requested.\n"
-            f"- Base your decision only on the {evidence_scope}.\n\n"
-            "Return exactly one JSON object and nothing else.\n"
-            "Select relation: {\"relation\": 0, \"stop\": false}\n"
-            "Stop at current entity: {\"relation\": null, \"stop\": true}\n\n"
-            f"Question: {question}\n"
-            f"Start entity: {start_entity_str}\n"
-            f"Current entity: {current_entity_str}\n"
-            f"Step: {step} / {max_steps}\n\n"
-            "Traversed path:\n"
-            f"{history_str}\n\n"
-            "Available relations:\n"
-            f"{relations_str}\n"
+        template = self.prompt_style.render(
+            "relation",
+            evidence_scope=evidence_scope, question=question,
+            start_entity_str=start_entity_str, current_entity_str=current_entity_str,
+            step=step, max_steps=max_steps, history_str=history_str,
+            relations_str=relations_str,
         )
         return template, history_str
 
@@ -578,6 +548,14 @@ class NavigationLLMKGQAClient(BaseLLMKGQAClient):
             question = str(demo["question"])
             start_node = str(demo["start_node"])
             path = [tuple(triplet) for triplet in demo["path"]]
+            # Annotation-mode demonstrations have their own training-question graph.
+            demo_index_graph = (
+                build_outgoing_index(
+                    {tuple(edge) for edge in demo["annotation_triplets"]},
+                    bidirectional=bidirectional,
+                )
+                if "annotation_triplets" in demo else outgoing_index
+            )
             current_entity = start_node
             history: TripletList = []
             blocks.extend([
@@ -588,7 +566,7 @@ class NavigationLLMKGQAClient(BaseLLMKGQAClient):
 
             for step, selected_triplet in enumerate(path, start=1):
                 actions = sorted(
-                    outgoing_index.get(current_entity, []),
+                    demo_index_graph.get(current_entity, []),
                     key=lambda triplet: action_sort_key(current_entity, triplet),
                 )
                 if selected_triplet not in actions:

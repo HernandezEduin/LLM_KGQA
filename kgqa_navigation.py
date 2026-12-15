@@ -30,6 +30,7 @@ from utils.kgqa_data_utils import (
 )
 from utils.kgqa_navigation_utils import (
     best_path_fidelity_score,
+    build_annotation_graph,
     number_to_shot_label,
     sample_navigation_demonstrations,
     validate_executed_path,
@@ -40,6 +41,7 @@ from utils.kgqa_statistics import (
     update_navigation_stats as update_stats,
 )
 from utils.kgqa_utils import load_title_maps
+from utils.navigation_prompt import DISPLAY_MODES
 from utils.kgqa_navigation_metrics import (
     aggregate_answer_metrics,
     aggregate_single_prediction_metrics,
@@ -383,6 +385,14 @@ def parse_args():
     parser.add_argument('--max-actions', type=int, default=None,
                         help=('Optional cap for the number of options shown in a single prompt. '
                               'If exceeded, only the first N sorted options are shown to the LLM.'))
+    parser.add_argument('--entity-display', choices=DISPLAY_MODES, default='hybrid',
+                        help='Prompt entity references: hybrid (title and ID), title, or id.')
+    parser.add_argument('--relation-display', choices=DISPLAY_MODES, default='hybrid',
+                        help='Prompt relation references: hybrid (title and ID), title, or id.')
+    parser.add_argument('--graph-source', choices=['full', 'annotation'], default='full',
+                        help='Use the full KG or a question-local graph of released annotated paths.')
+    parser.add_argument('--prompt-dir', type=Path, default=None,
+                        help='Directory containing navigation_tuple.txt and navigation_relation.txt (default: repo prompts/).')
     parser.add_argument('--bidirectional', action='store_true',
                         help='Allow traversal of both endpoints of canonical KG triplets.')
     parser.add_argument('--max-actions-policy', default='first', choices=['first', 'random', 'question-aware'], help='Policy used when --max-actions is exceeded.')
@@ -477,11 +487,16 @@ if __name__ == '__main__':
         args.relation_id_col,
     )
 
-    all_triplets_df = load_triplets(triplet_file)
-    all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
+    annotation_only = args.graph_source == 'annotation'
+    # Annotation-only runs deliberately do not load the shared KG at all.
+    if annotation_only:
+        all_triplets = set()
+    else:
+        all_triplets_df = load_triplets(triplet_file)
+        all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
     outgoing_index = build_outgoing_index(all_triplets, bidirectional=args.bidirectional)
     grapher = Grapher(all_triplets, bidirectional=args.bidirectional)
-    relation_index = grapher.get_relation_index() if args.n_shots > 0 else {}
+    relation_index = grapher.get_relation_index() if args.n_shots > 0 and not annotation_only else {}
 
     qa_all_df = load_pandas(qa_file)
     train_df = qa_all_df[qa_all_df['SplitLabel'] == 'train'].copy()
@@ -504,6 +519,11 @@ if __name__ == '__main__':
 
     qa_df = qa_df.reset_index(drop=False).rename(columns={'index': 'dataframe_index'})
 
+    if annotation_only:
+        # Fail before expensive model calls if any selected test row lacks a valid annotation.
+        for _, row in qa_df.iterrows():
+            build_annotation_graph(row, args.bidirectional)
+
     model_profile = load_model_profile(args.model_config)
     validate_runtime_settings(
         model_profile,
@@ -525,6 +545,9 @@ if __name__ == '__main__':
         max_output_tokens=args.max_output_tokens,
         use_think=args.use_think,
         debug=args.debug,
+        entity_display=args.entity_display,
+        relation_display=args.relation_display,
+        prompt_dir=args.prompt_dir,
     )
 
     demonstration_records = sample_navigation_demonstrations(
@@ -534,6 +557,7 @@ if __name__ == '__main__':
         n_shots=args.n_shots,
         seed=args.seed,
         bidirectional=args.bidirectional,
+        annotation_only=annotation_only,
     )
     demonstration_prefix = client.format_navigation_demonstrations(
         demonstrations=demonstration_records,
@@ -580,10 +604,15 @@ if __name__ == '__main__':
             hop = get_row_value(row, 'Hops', args.hops)
             question_number = get_row_value(row, 'Question-Number', row_pos)
 
+            episode_triplets = build_annotation_graph(row, args.bidirectional) if annotation_only else all_triplets
+            episode_index = (
+                build_outgoing_index(episode_triplets, bidirectional=args.bidirectional)
+                if annotation_only else outgoing_index
+            )
             pred, navigation_history_txt, status_info = client.process_navigation_question(
                 question=question,
                 start_node=start_node,
-                outgoing_index=outgoing_index,
+                outgoing_index=episode_index,
                 entity_title=entity_title,
                 relation_title=relation_title,
                 max_steps=args.max_navigation_steps,
@@ -620,7 +649,7 @@ if __name__ == '__main__':
             # Match MINERVA's reconstruction semantics when exhaustive entity-level
             # references are absent: enumerate all graph realizations for every
             # released relation-chain annotation and retain answer-consistent paths.
-            if not reference_paths and is_multi_answer and relation_chains:
+            if not annotation_only and not reference_paths and is_multi_answer and relation_chains:
                 seen_paths = set()
                 reconstructed = []
                 for relation_chain in relation_chains:
@@ -638,7 +667,7 @@ if __name__ == '__main__':
                 if reference_paths:
                     reference_path_source = 'lazy_relation_chain'
 
-            if has_graph_answers and not graph_reference_paths and relation_chains:
+            if not annotation_only and has_graph_answers and not graph_reference_paths and relation_chains:
                 seen_paths = set()
                 reconstructed = []
                 for relation_chain in relation_chains:
@@ -734,7 +763,7 @@ if __name__ == '__main__':
                 predicted_path,
                 start_node,
                 final_entity,
-                all_triplets,
+                episode_triplets,
                 bidirectional=args.bidirectional,
             )
             episode = {
@@ -815,6 +844,16 @@ if __name__ == '__main__':
                 'graph_final_entity_score': graph_answer_entity_score,
                 'path_validation': path_validation,
                 'graph_directionality': status_info.get('graph_directionality', 'outgoing'),
+                'graph_source': args.graph_source,
+                'annotation_triplet_count': len(episode_triplets) if annotation_only else None,
+                'explicit_stop_at_answer': (
+                    status_info.get('termination_reason') == 'llm_stop'
+                    and final_entity in valid_answer_entities
+                ),
+                'automatic_termination_at_answer': (
+                    status_info.get('termination_reason') in {'no_actions', 'max_steps'}
+                    and final_entity in valid_answer_entities
+                ),
                 'max_actions_exceeded': bool(status_info.get('max_actions_exceeded')),
                 'max_actions_truncated': bool(status_info.get('max_actions_truncated')),
                 'max_actions_truncations': compact_max_actions_truncations(
@@ -958,11 +997,15 @@ if __name__ == '__main__':
                           if args.max_actions is not None else '_fullactions')
     structured_suffix = '_structured' if args.structured_output else '_unstructured'
     direction_suffix = '_bidirectional' if args.bidirectional else ''
+    graph_suffix = '_annotation' if annotation_only else ''
+    display_suffix = f"_ent{args.entity_display}_rel{args.relation_display}"
+    prompt_suffix = f"_prompt{client.prompt_style.fingerprint[:12]}"
     results_file = os.path.join(
         result_path,
         f"results_{args.hops}hop_{model_name}_{args.navigation_approach}_mem{args.memory_approach}_"
         f"steps{args.max_navigation_steps}{hybrid_suffix}"
-        f"{max_actions_suffix}{structured_suffix}{direction_suffix}{question_limit_suffix}_seed{args.seed}.json",
+        f"{max_actions_suffix}{structured_suffix}{direction_suffix}{graph_suffix}"
+        f"{display_suffix}{prompt_suffix}{question_limit_suffix}_seed{args.seed}.json",
     )
 
     payload = {
@@ -996,6 +1039,12 @@ if __name__ == '__main__':
             'max_parse_retries': args.max_parse_retries,
             'structured_output': args.structured_output,
             'graph_directionality': 'bidirectional' if args.bidirectional else 'outgoing',
+            'graph_source': args.graph_source,
+            'entity_display': args.entity_display,
+            'relation_display': args.relation_display,
+            'prompt_dir': str(client.prompt_style.directory),
+            'prompt_template_hashes': client.prompt_style.hashes,
+            'prompt_fingerprint': client.prompt_style.fingerprint,
             'title_mapping': title_mapping_status,
             'max_questions': args.max_questions,
             'has_family_metadata': has_family_metadata,
