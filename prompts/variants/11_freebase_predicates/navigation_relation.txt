@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Interpret each Freebase relation by its readable label or meaningful predicate segments. Use domain and type segments when present to distinguish otherwise similar predicates, but do not assume that a shortened label retains its full namespace. Select the relation that resolves the next required relationship in the question, accounting for the current entity and any displayed traversal availability. An opaque identifier alone is not evidence of a relation's meaning.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If you select a relation, use stop: false; the controller will ask for a destination. If the current entity fully answers the question, use relation: null and stop: true.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

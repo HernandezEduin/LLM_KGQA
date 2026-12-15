@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Interpret Freebase predicates as relationships with a subject and object. A dotted predicate such as people.person.place_of_birth has a meaningful final segment and, when retained, domain and type segments that disambiguate its role. Some derived graphs retain only a short relation name or a readable label; use the representation actually shown. Treat MIDs such as m. or /m/ identifiers as entity identifiers, not semantic evidence. Match the predicate's meaning and the actual destination to the next relationship required by the question. Do not assume the wording of a predicate exactly matches the question.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+Use stop: true only when the terminal entity answers the full question. If the current entity answers it, you may stop with action: null. Otherwise choose a legal action and use stop: false unless its destination is the answer.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

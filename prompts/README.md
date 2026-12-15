@@ -13,7 +13,7 @@ part of the result filename.
 
 ## Development prompt candidates
 
-The original templates in this directory are the unchanged baseline. Ten
+The original templates in this directory are the unchanged baseline. Ten schema-independent
 alternatives are provided in `variants/`. Each changes instruction wording
 only: the state/action layout, placeholder interface, response JSON examples,
 demonstration rendering, and controller semantics are held fixed.
@@ -32,7 +32,7 @@ demonstration rendering, and controller semantics are held fixed.
 | `variants/09_schema_aware` | Schema-aware: Treat labels and identifiers according to their role, not their spelling. A Wikidata Q/P identifier, Freebase MID or dotted predicate, or a dataset-specific identifier may denote an entity or relation. Use readable titles and meaningful predicate segments when present; opaque IDs alone do not establish meaning. Intermediate connector or compound-value nodes may be necessary steps and are not automatically the requested answer. Do not assume one particular KG schema. |
 | `variants/10_recovery_aware` | Recovery-aware: Use the current entity and any visible history to assess progress. Prefer actions that resolve a remaining part of the question instead of repeating an unproductive move. Revisiting an entity can be useful to recover from a wrong branch, so do not forbid it categorically. If the current entity or a selected destination answers the whole question, stop rather than exploring further. |
 
-All styles are intended for Freebase, Wikidata, and other KGs. They do not
+The ten general styles are intended for Freebase, Wikidata, and other KGs. They do not
 require a particular ID scheme or inject dataset names, gold paths, answers,
 or hop counts. The schema-aware candidate explicitly addresses mixed identifier
 and relation-label conventions. The direction-aware candidate distinguishes
@@ -90,3 +90,32 @@ annotation-only diagnostics. Prefer terminal accuracy on a fixed development
 set as the primary selection criterion; use RTED/PED and stopping metrics
 as secondary diagnostics, comparing token cost as well. Do not mix graph
 variants, models, splits or prompting regimes when ranking candidates.
+
+## KG-specific development candidates
+
+Six additional styles are available (three per schema). Use the matching
+family when the dataset's KG provenance is known. The baseline and all ten
+general styles remain unchanged. The specialized styles use the same
+controller interface, JSON examples and state layout.
+
+| Style | Intended KG | Hypothesis |
+| --- | --- | --- |
+| `variants/11_freebase_predicates` | Freebase | Predicate semantics |
+| `variants/12_freebase_cvt` | Freebase | Compound-value nodes |
+| `variants/13_freebase_inverse_composition` | Freebase | Inverse composition |
+| `variants/14_wikidata_properties` | Wikidata | Property semantics |
+| `variants/15_wikidata_semantic_vs_metadata` | Wikidata | Semantic versus metadata |
+| `variants/16_wikidata_statement_context` | Wikidata | Statement context |
+
+Freebase candidates distinguish dotted predicates, shortened relation labels,
+compound-value/mediator nodes, and inverse traversal. Wikidata candidates
+distinguish item/property semantics, question-relevant metadata, and
+statement/qualifier context. These instructions do not assume that a derived
+graph preserves every feature of the original KG. They do not provide gold
+paths, required hop counts, or extra observations. Identifier examples are
+schema guidance rather than additional action options.
+
+For CWQ-Composition, Freebase is the appropriate family; for MQuAKE-ST,
+Wikidata is the appropriate family. Use Freebase variants for PQ/PQL where
+the graph is Freebase-derived, including versions with shortened relation
+labels. For independent or synthetic KGs, keep the general candidates.

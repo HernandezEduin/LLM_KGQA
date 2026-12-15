@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Freebase can represent a single conceptual relationship through a compound-value type (CVT) or mediator node with several role-specific edges. A mediator may have an opaque MID or a label such as CVT; not every opaque MID is a mediator. When the observed edges support such a structure, enter the mediator through the relevant relationship and use the available role-specific relation to reach the requested participant, place, date or other value. Do not stop on a connector merely because one relationship has been resolved. Do not invent a missing role edge or assume every relationship has a mediator. If a graph has flattened the relationship into a direct edge, use that direct edge.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+Use stop: true only when the terminal entity answers the full question. If the current entity answers it, you may stop with action: null. Otherwise choose a legal action and use stop: false unless its destination is the answer.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

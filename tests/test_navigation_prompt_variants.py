@@ -18,6 +18,12 @@ class NavigationPromptVariantTests(unittest.TestCase):
             "08_answer_type",
             "09_schema_aware",
             "10_recovery_aware",
+            "11_freebase_predicates",
+            "12_freebase_cvt",
+            "13_freebase_inverse_composition",
+            "14_wikidata_properties",
+            "15_wikidata_semantic_vs_metadata",
+            "16_wikidata_statement_context",
         )
         roots = [DEFAULT_PROMPT_DIR] + [
             DEFAULT_PROMPT_DIR / "variants" / name for name in variant_names
@@ -41,7 +47,7 @@ class NavigationPromptVariantTests(unittest.TestCase):
                         rendered[rendered.index(suffix):],
                         suffix + baseline.render(stage, **values).split(suffix, 1)[1],
                     )
-        self.assertEqual(len(fingerprints), 11)
+        self.assertEqual(len(fingerprints), 17)
 
 
 if __name__ == "__main__":

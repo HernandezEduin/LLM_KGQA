@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Wikidata facts can be represented as direct triples or through statement nodes and qualifier relationships. A derived KG may omit statement nodes, qualifiers, ranks or references; use only the representation and edges actually shown. If statement or qualifier edges are available and relevant to a condition such as time, role or location, follow the appropriate relationship rather than treating the statement node as automatically answering the question. A direct triple can be sufficient when it resolves the requested condition. Do not assume that an omitted qualifier is true, that a claim has a particular rank, or that all Wikidata statements require extra hops. Follow the actual legal destination, including backward traversal when offered.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+Use stop: true only when the terminal entity answers the full question. If the current entity answers it, you may stop with action: null. Otherwise choose a legal action and use stop: false unless its destination is the answer.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

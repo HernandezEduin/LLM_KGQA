@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Freebase relationships may be direct or mediated by compound-value type (CVT) nodes. Select a relation that leads into the relevant mediator or resolves the requested role from it, as supported by the visible evidence. Do not stop merely because the current node represents an event, record or connector related to the question. A mediator is not automatically the answer, and a node's opaque MID alone does not establish that it is a mediator. Do not presume an unshown edge or a fixed number of mediator hops.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If you select a relation, use stop: false; the controller will ask for a destination. If the current entity fully answers the question, use relation: null and stop: true.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

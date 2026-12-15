@@ -38,6 +38,8 @@
 - [x] Add independent entity and relation prompt display modes (`hybrid`, `title`, `id`), with hybrid as the default and no duplicate identity labels.
 - [x] Load interchangeable tuple and relation-selection prompt templates from `./prompts` or a custom `--prompt-dir`.
 - [x] Add ten schema-independent navigation prompt candidates, retaining the original default verbatim.
+- [x] Add three Freebase-specific and three Wikidata-specific navigation prompt candidates.
+- [ ] Compare KG-specific candidates against the general styles on the corresponding development splits.
 - [ ] Compare all eleven prompt styles on the development split under controlled settings and freeze the selected style before test evaluation.
 - [x] Restore the original default template wording, punctuation, and whitespace; add exact-render regression tests.
 - [x] Record prompt template hashes and display modes in result metadata and filenames.
