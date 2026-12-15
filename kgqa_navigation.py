@@ -281,6 +281,19 @@ def aggregate_family_answer_metrics(scores, family_ids, family_sizes=None):
     return result
 
 
+def select_evaluation_split(qa_df, split_label):
+    """Select an exact non-training SplitLabel, with no silent fallback."""
+    if split_label not in {'test', 'dev', 'validation'}:
+        raise ValueError(f"Unsupported evaluation split: {split_label!r}")
+    if 'SplitLabel' not in qa_df.columns:
+        raise ValueError("QA file is missing the SplitLabel column.")
+    selected = qa_df[qa_df['SplitLabel'] == split_label].copy()
+    if selected.empty:
+        available = sorted(str(label) for label in qa_df['SplitLabel'].unique())
+        raise ValueError(f"No questions for split {split_label!r}; available labels: {available}.")
+    return selected
+
+
 def prepare_demonstration_frame(train_df):
     """Expose flattened Multi-Paths through the legacy Paths hook used by demo sampling."""
     demo_df = train_df.copy()
@@ -344,6 +357,8 @@ def parse_args():
                         help='Path containing the dataset splits.')
     parser.add_argument('--dataset', type=str, default='mquake_single',
                         help='Name of the dataset to process.')
+    parser.add_argument('--split-label', choices=['test', 'dev', 'validation'], default='test',
+                        help='QA SplitLabel to evaluate; train remains reserved for demonstrations.')
     parser.add_argument('--hops', type=str, default='n',
                         help='QA dataset hop split to evaluate.')
     parser.add_argument('--triplets-file', type=str, default='triplets.txt',
@@ -355,7 +370,7 @@ def parse_args():
     parser.add_argument('--relation-id-col', type=str, default='Property',
                         help='Column name for relation ID in relation_data.csv.')
     parser.add_argument('--max-questions', type=int, default=None,
-                        help='Process only the first N test questions (must be positive).')
+                        help='Process only the first N questions in the selected split (must be positive).')
     parser.add_argument('--question-idxs', type=int, nargs='+', default=None,
                         help='Process only the questions at these indices (0-based). Overrides --max-questions.')
 
@@ -500,12 +515,15 @@ if __name__ == '__main__':
 
     qa_all_df = load_pandas(qa_file)
     train_df = qa_all_df[qa_all_df['SplitLabel'] == 'train'].copy()
-    qa_df = qa_all_df[qa_all_df['SplitLabel'] == 'test'].copy() # TODO: Add an option to evaluate on validation split for hyperparameter tuning.
+    qa_df = select_evaluation_split(qa_all_df, args.split_label)
     if args.question_idxs is not None:
         qa_df = qa_df[qa_df['Question-Number'].isin(args.question_idxs)].copy()
         args.max_questions = len(qa_df)
     elif args.max_questions is not None:
         qa_df = qa_df.head(args.max_questions).copy()
+
+    if qa_df.empty:
+        raise ValueError(f"No questions selected for split {args.split_label!r} after applying question filters.")
 
     is_multi_answer = bool(
         not qa_df.empty
@@ -520,7 +538,7 @@ if __name__ == '__main__':
     qa_df = qa_df.reset_index(drop=False).rename(columns={'index': 'dataframe_index'})
 
     if annotation_only:
-        # Fail before expensive model calls if any selected test row lacks a valid annotation.
+        # Fail before expensive model calls if any selected evaluation row lacks a valid annotation.
         for _, row in qa_df.iterrows():
             build_annotation_graph(row, args.bidirectional)
 
@@ -773,6 +791,7 @@ if __name__ == '__main__':
                 'question': question,
                 'dataset': args.dataset,
                 'hop_split': args.hops,
+                'split_label': args.split_label,
                 'hops': hop,
                 'start_entity': start_node,
                 'start_entity_label': entity_title.get(start_node, start_node),
@@ -991,6 +1010,7 @@ if __name__ == '__main__':
     os.makedirs(result_path, exist_ok=True)
     model_name = model_profile.result_name
 
+    split_suffix = f"_split{args.split_label}" if args.split_label != 'test' else ''
     question_limit_suffix = f"_questions{len(qa_df)}" if args.max_questions is not None else ''
     hybrid_suffix = f"_hybrid{args.hybrid_threshold}" if args.navigation_approach == 'hybrid' else ''
     max_actions_suffix = (f"_maxactions{args.max_actions}_pol{args.max_actions_policy}"
@@ -1005,7 +1025,7 @@ if __name__ == '__main__':
         f"results_{args.hops}hop_{model_name}_{args.navigation_approach}_mem{args.memory_approach}_"
         f"steps{args.max_navigation_steps}{hybrid_suffix}"
         f"{max_actions_suffix}{structured_suffix}{direction_suffix}{graph_suffix}"
-        f"{display_suffix}{prompt_suffix}{question_limit_suffix}_seed{args.seed}.json",
+        f"{display_suffix}{prompt_suffix}{split_suffix}{question_limit_suffix}_seed{args.seed}.json",
     )
 
     payload = {
@@ -1023,6 +1043,7 @@ if __name__ == '__main__':
             'seed': args.seed,
             'dataset': args.dataset,
             'hop_split': args.hops,
+            'split_label': args.split_label,
             'data_dir': args.data_dir,
             'navigation_approach': args.navigation_approach,
             'memory_approach': args.memory_approach,

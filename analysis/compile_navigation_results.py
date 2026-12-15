@@ -82,6 +82,13 @@ def parse_args():
     )
 
     parser.add_argument(
+        "--split-label",
+        choices=["test", "dev", "validation"],
+        default="test",
+        help="Compile only this evaluation split (legacy results are test).",
+    )
+
+    parser.add_argument(
         "--include-partial",
         action="store_true",
         help="Include runs created with --max-questions.",
@@ -154,6 +161,7 @@ def make_row(
         ),
         "Format": output_format(config),
         "GraphSource": config.get("graph_source", "full"),
+        "SplitLabel": config.get("split_label", "test"),
         "EntityDisplay": config.get("entity_display", "legacy"),
         "RelationDisplay": config.get("relation_display", "legacy"),
         "PromptFingerprint": config.get("prompt_fingerprint", "legacy"),
@@ -302,6 +310,9 @@ def main():
         if config.get("dataset") != args.dataset:
             continue
 
+        if config.get("split_label", "test") != args.split_label:
+            continue
+
         if not args.include_annotation and config.get("graph_source") == "annotation":
             continue
 
@@ -375,7 +386,8 @@ def main():
         output = (
             args.results_root
             / "compiled"
-            / f"{args.dataset}.csv"
+            / (f"{args.dataset}.csv" if args.split_label == "test"
+               else f"{args.dataset}_{args.split_label}.csv")
         )
 
     output.parent.mkdir(
@@ -388,6 +400,7 @@ def main():
         "Prompting",
         "Format",
         "GraphSource",
+        "SplitLabel",
         "EntityDisplay",
         "RelationDisplay",
         "PromptFingerprint",

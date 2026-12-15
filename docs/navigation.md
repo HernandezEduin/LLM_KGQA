@@ -95,3 +95,7 @@ CWQ-style QA files can use `Path` (a list of canonical paths), `Rel-Key` (a rela
 - Result filenames include display modes, prompt fingerprint, and an annotation suffix when applicable. The result compiler excludes annotation runs unless `--include-annotation` is set.
 
 Example annotation sanity check: add `--graph-source annotation --entity-display title --relation-display title --max-questions 5 --show-navigation` to your normal navigation command. Use `--bidirectional` for datasets with backward reference steps.
+
+## Evaluation split
+
+Use `--split-label test` (default), `--split-label dev` for hyperparameter tuning, or `--split-label validation` if that is the literal label in the dataset. Selection is exact; missing/empty splits raise an error. Few-shot demonstrations continue to come from train only. Non-test result filenames carry a split suffix; all new results record the split label. The CSV compiler defaults to test and accepts the same split argument, writing a separate CSV for non-test splits.
