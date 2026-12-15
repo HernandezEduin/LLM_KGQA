@@ -119,3 +119,22 @@ For CWQ-Composition, Freebase is the appropriate family; for MQuAKE-ST,
 Wikidata is the appropriate family. Use Freebase variants for PQ/PQL where
 the graph is Freebase-derived, including versions with shortened relation
 labels. For independent or synthetic KGs, keep the general candidates.
+
+### Select the schema family in a sweep
+
+Set the environment variable `KG_SCHEMA` before invoking
+`scripts/kgqa_navigation_prompt_sweep.sh`:
+
+| KG_SCHEMA | Candidates |
+| --- | --- |
+| `general` (default) | 11: baseline + ten general |
+| `freebase` | 14: general set + three Freebase |
+| `wikidata` | 14: general set + three Wikidata |
+| `all` | 17: all candidates |
+
+For example, prefix the CWQ command above with `KG_SCHEMA=freebase` and
+the MQuAKE-ST command with `KG_SCHEMA=wikidata`. The script deliberately
+does not infer provenance from a dataset name. All evaluations still use
+the dev split. Use the same evaluation settings for general and specialized
+candidates. To run one specialized prompt independently, pass its directory
+to the runner, e.g. `--prompt-dir ./prompts/variants/12_freebase_cvt`.

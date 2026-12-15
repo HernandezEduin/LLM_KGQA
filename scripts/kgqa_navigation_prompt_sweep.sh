@@ -29,6 +29,26 @@ styles=(
     10_recovery_aware
 )
 
+# Explicit schema selection avoids inferring provenance from dataset names.
+# general: original + ten general candidates; schema families add three each.
+case "${KG_SCHEMA:-general}" in
+    general) ;;
+    freebase)
+        styles+=(11_freebase_predicates 12_freebase_cvt 13_freebase_inverse_composition)
+        ;;
+    wikidata)
+        styles+=(14_wikidata_properties 15_wikidata_semantic_vs_metadata 16_wikidata_statement_context)
+        ;;
+    all)
+        styles+=(11_freebase_predicates 12_freebase_cvt 13_freebase_inverse_composition
+                 14_wikidata_properties 15_wikidata_semantic_vs_metadata 16_wikidata_statement_context)
+        ;;
+    *)
+        echo "Unknown KG_SCHEMA: ${KG_SCHEMA}. Use general, freebase, wikidata, or all." >&2
+        exit 2
+        ;;
+esac
+
 for style in "${styles[@]}"; do
     prompt_dir="./prompts"
     if [[ "$style" != "default" ]]; then
