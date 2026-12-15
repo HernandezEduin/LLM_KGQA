@@ -184,6 +184,11 @@ def make_row(
     for metric in PATH_METRICS:
         row[metric] = path_stats.get(metric)
 
+    for metric in ("answer_within_path", "answer_passed", "answer_one_hop_away", "premature_stop"):
+        row[metric] = answer_stats.get(metric)
+        row[f"{metric}_count"] = answer_stats.get(f"{metric}_count")
+        row[f"{metric}_support"] = answer_stats.get(f"{metric}_support")
+
     # Per-question means already produced by avg_dict() in the runner.
     for metric in EFFICIENCY_METRICS:
         row[metric] = section_stats.get(metric)
@@ -418,6 +423,18 @@ def main():
         "RED",
         "F1_SG",
         "F1_REL",
+        "answer_within_path",
+        "answer_within_path_count",
+        "answer_within_path_support",
+        "answer_passed",
+        "answer_passed_count",
+        "answer_passed_support",
+        "answer_one_hop_away",
+        "answer_one_hop_away_count",
+        "answer_one_hop_away_support",
+        "premature_stop",
+        "premature_stop_count",
+        "premature_stop_support",
         "actual_llm_calls",
         "logical_decisions",
         "executed_graph_edges",

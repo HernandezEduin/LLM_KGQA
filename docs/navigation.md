@@ -101,3 +101,14 @@ Example annotation sanity check: add `--graph-source annotations --entity-displa
 Use `--split-label test` (default), `--split-label dev` for hyperparameter tuning, or `--split-label validation` if that is the literal label in the dataset. Selection is exact; missing/empty splits raise an error. Few-shot demonstrations continue to come from train only. Non-test result filenames carry a split suffix; all new results record the split label. The CSV compiler defaults to test and accepts the same split argument, writing a separate CSV for non-test splits.
 
 The earlier graph-source values `full` and `annotation` have been replaced by `kg` and `annotations`. Update CLI invocations accordingly. Existing result JSON files retain their original values; the compiler normalizes those legacy labels and still excludes annotation runs by default.
+
+## Stopping-behavior metrics
+
+The controller replays canonical triplets from the source using the configured traversal direction. For each question and reference answer scope, `final_entity_score` (or `graph_final_entity_score`) contains:
+
+- `answer_within_path`: at least one valid answer was visited, including the initial source and final state.
+- `answer_passed`: an answer was visited but the terminal prediction is incorrect. Leaving an answer and later returning to any valid answer does not count.
+- `answer_one_hop_away`: the terminal prediction is incorrect and at least one valid answer is reachable in one legal action in the episode graph, before max-action truncation.
+- `premature_stop`: the model explicitly stopped (`llm_stop`), never visited a valid answer, and a valid answer was one legal hop away. Automatic termination at max steps is not premature stopping by this definition.
+
+Each metric is 0/1 per applicable question. Missing valid answers or an invalid executed trajectory make the metrics unavailable; missing terminal predictions leave only the visited-path metric available. One-hop reachability follows the chosen directionality and uses the selected KG or question-specific annotation graph, never the gold path length alone. The existing overall/per-hop and family-macro aggregation applies to released and Graph-Answer scopes when present. Instance-micro results include metric means, positive counts, and support counts; the CSV compiler exposes the released-answer values. Rates are unconditional over supported questions, not conditional on misses.

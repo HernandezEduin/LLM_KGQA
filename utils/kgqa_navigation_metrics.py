@@ -6,11 +6,13 @@ from collections import Counter
 from numbers import Number
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Set, Tuple
 
+from utils.graph_utils import action_destination
 from utils.kgqa_types import (
     AggregateMetricScores,
     EntityId,
     MetricScores,
     MetricValue,
+    OutgoingIndex,
     Path,
     PathList,
     RelationChain,
@@ -383,6 +385,59 @@ def score_single_final_entity(
     return score_answer_set({final_entity}, valid_answers)
 
 
+STOPPING_METRICS = (
+    "answer_within_path", "answer_passed", "answer_one_hop_away", "premature_stop",
+)
+
+
+def score_stopping_behavior(
+    start_entity: EntityId,
+    predicted_path: Iterable[Sequence[Any]],
+    final_entity: EntityId | None,
+    valid_answers: Iterable[EntityId],
+    outgoing_index: OutgoingIndex,
+    termination_reason: str | None,
+    bidirectional: bool = False,
+) -> MetricScores:
+    """Replay canonical edges and measure stopping against the episode graph.
+
+    One-hop reachability uses legal actions before truncation. Premature stop
+    requires an explicit model stop before any answer has been visited.
+    """
+    answers = set(valid_answers)
+    unavailable: MetricScores = dict.fromkeys(STOPPING_METRICS)
+    if not answers:
+        return unavailable
+    current = start_entity
+    visited = {current}
+    for edge in _normalize_path(predicted_path):
+        if edge not in outgoing_index.get(current, []):
+            return unavailable
+        try:
+            current = action_destination(current, edge, bidirectional)
+        except ValueError:
+            return unavailable
+        visited.add(current)
+
+    within = bool(visited & answers)
+    result = dict(unavailable)
+    result["answer_within_path"] = float(within)
+    if final_entity is None or final_entity != current:
+        return result
+
+    wrong = final_entity not in answers
+    one_hop = wrong and any(
+        action_destination(final_entity, edge, bidirectional) in answers
+        for edge in outgoing_index.get(final_entity, [])
+    )
+    result["answer_passed"] = float(within and wrong)
+    result["answer_one_hop_away"] = float(one_hop)
+    result["premature_stop"] = float(
+        termination_reason == "llm_stop" and not within and one_hop
+    )
+    return result
+
+
 def mean_available(values: Iterable[MetricValue]) -> MetricValue:
     """
     Average numeric metric values while ignoring unavailable scores.
@@ -456,7 +511,7 @@ def aggregate_answer_metrics(
     hits1 = mean_available(score.get("Hits1") for score in scores)
     mrr = mean_available(score.get("MRR") for score in scores)
     correct = sum(float(score.get("Hits1") or 0.0) for score in scores)
-    return {
+    result: AggregateMetricScores = {
         "count": len(scores),
         "scored": len(scores),
         "correct": int(correct),
@@ -464,6 +519,13 @@ def aggregate_answer_metrics(
         "Hits1": hits1 or 0.0,
         "MRR": mrr,
     }
+    for metric in STOPPING_METRICS:
+        if any(metric in score for score in scores):
+            values = [score.get(metric) for score in scores]
+            result[metric] = mean_available(values)
+            result[f"{metric}_support"] = sum(value is not None for value in values)
+            result[f"{metric}_count"] = sum(value == 1.0 for value in values)
+    return result
 
 
 def path_edge_counter(
