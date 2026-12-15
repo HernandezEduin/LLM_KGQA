@@ -577,6 +577,40 @@ def aggregate_single_prediction_metrics(
     return aggregate_sampled_trajectory_metrics([[score] for score in scores])
 
 
+PATH_FIDELITY_METRICS = ("PED", "RTED", "RED", "F1_SG", "F1_REL")
+
+
+def aggregate_path_fidelity_by_answer(
+    scores: Sequence[Mapping[str, MetricValue]],
+    correctness: Sequence[bool],
+    aggregate=None,
+) -> AggregateMetricScores:
+    """Add conditional means and support without changing overall path scores.
+
+    The optional aggregation callback allows family-macro computation over
+    the indices of each subset (see runner).
+    """
+    if len(scores) != len(correctness):
+        raise ValueError("Path scores and answer correctness must align.")
+    if aggregate is None:
+        aggregate = lambda subset, indices=None: aggregate_single_prediction_metrics(subset)
+    result = aggregate(scores)
+    if result is None:
+        result = {"count": len(scores)}
+    metric_names = set(PATH_FIDELITY_METRICS)
+    metric_names.update(key for score in scores for key in score)
+    for label, correct in (("answer_correct", True), ("answer_incorrect", False)):
+        indices = [i for i, value in enumerate(correctness) if bool(value) == correct]
+        subset = [scores[i] for i in indices]
+        stats = aggregate(subset, indices) if indices else {}
+        stats = stats or {}
+        result[f"count_{label}"] = len(indices)
+        for metric in sorted(metric_names):
+            result[f"{metric}_{label}"] = stats.get(metric)
+            result[f"{metric}_{label}_support"] = stats.get(f"{metric}_support", 0)
+    return result
+
+
 def aggregate_answer_metrics(
     scores: Sequence[Mapping[str, MetricValue]],
 ) -> AggregateMetricScores:

@@ -45,6 +45,7 @@ from utils.navigation_prompt import DISPLAY_MODES
 from utils.kgqa_navigation_metrics import (
     aggregate_answer_metrics,
     aggregate_single_prediction_metrics,
+    aggregate_path_fidelity_by_answer,
     score_single_final_entity,
     score_stopping_behavior,
 )
@@ -274,6 +275,23 @@ def _family_macro_scores(scores, family_ids, family_sizes=None):
             )
         )
     return result
+
+
+def aggregate_family_path_fidelity(scores, correctness, family_ids, family_sizes=None):
+    """Condition on terminal correctness before computing family means."""
+    if not scores:
+        return None
+
+    def aggregate(subset, indices=None):
+        if indices is None:
+            return _family_macro_scores(subset, family_ids, family_sizes)
+        return _family_macro_scores(
+            subset,
+            [family_ids[i] for i in indices],
+            [family_sizes[i] for i in indices] if family_sizes is not None else None,
+        )
+
+    return aggregate_path_fidelity_by_answer(scores, correctness, aggregate)
 
 
 def aggregate_family_answer_metrics(scores, family_ids, family_sizes=None):
@@ -607,8 +625,10 @@ if __name__ == '__main__':
     navigation_metric_scores = {
         section: {
             'path': [],
+            'path_correctness': [],
             'answer': [],
             'graph_path': [],
+            'graph_path_correctness': [],
             'graph_answer': [],
             'family_ids': [],
             'family_sizes': [],
@@ -768,12 +788,14 @@ if __name__ == '__main__':
             for section in metric_sections:
                 if path_score is not None:
                     navigation_metric_scores[section]['path'].append(path_score)
+                    navigation_metric_scores[section]['path_correctness'].append(correct)
                     if has_family_metadata:
                         navigation_metric_scores[section]['path_family_ids'].append(family_id)
                         navigation_metric_scores[section]['path_family_sizes'].append(family_size)
                 navigation_metric_scores[section]['answer'].append(answer_entity_score)
                 if graph_path_score is not None:
                     navigation_metric_scores[section]['graph_path'].append(graph_path_score)
+                    navigation_metric_scores[section]['graph_path_correctness'].append(graph_correct)
                     if has_family_metadata:
                         navigation_metric_scores[section]['graph_path_family_ids'].append(family_id)
                         navigation_metric_scores[section]['graph_path_family_sizes'].append(family_size)
@@ -930,12 +952,15 @@ if __name__ == '__main__':
 
     for section, metric_values in navigation_metric_scores.items():
         # Backward-compatible primary metrics: released references, instance-micro.
-        statistics[section]['path_fidelity'] = aggregate_single_prediction_metrics(metric_values['path'])
+        statistics[section]['path_fidelity'] = aggregate_path_fidelity_by_answer(
+            metric_values['path'], metric_values['path_correctness'],
+        )
         statistics[section]['final_entity'] = aggregate_answer_metrics(metric_values['answer'])
 
         if has_family_metadata:
-            statistics[section]['path_fidelity_family_macro'] = _family_macro_scores(
+            statistics[section]['path_fidelity_family_macro'] = aggregate_family_path_fidelity(
                 metric_values['path'],
+                metric_values['path_correctness'],
                 metric_values['path_family_ids'],
                 metric_values['path_family_sizes'] if has_family_sizes else None,
             )
@@ -946,15 +971,16 @@ if __name__ == '__main__':
             )
 
         if has_graph_answers:
-            statistics[section]['graph_path_fidelity'] = aggregate_single_prediction_metrics(
-                metric_values['graph_path']
+            statistics[section]['graph_path_fidelity'] = aggregate_path_fidelity_by_answer(
+                metric_values['graph_path'], metric_values['graph_path_correctness'],
             )
             statistics[section]['graph_final_entity'] = aggregate_answer_metrics(
                 metric_values['graph_answer']
             )
             if has_family_metadata:
-                statistics[section]['graph_path_fidelity_family_macro'] = _family_macro_scores(
+                statistics[section]['graph_path_fidelity_family_macro'] = aggregate_family_path_fidelity(
                     metric_values['graph_path'],
+                    metric_values['graph_path_correctness'],
                     metric_values['graph_path_family_ids'],
                     metric_values['graph_path_family_sizes'] if has_family_sizes else None,
                 )

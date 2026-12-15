@@ -184,6 +184,12 @@ def make_row(
     # Main paper path-fidelity metrics.
     for metric in PATH_METRICS:
         row[metric] = path_stats.get(metric)
+        for suffix in ("answer_correct", "answer_incorrect"):
+            key = f"{metric}_{suffix}"
+            row[key] = path_stats.get(key)
+            row[f"{key}_support"] = path_stats.get(f"{key}_support")
+    for suffix in ("answer_correct", "answer_incorrect"):
+        row[f"path_count_{suffix}"] = path_stats.get(f"count_{suffix}")
 
     for metric in ("answer_within_path", "answer_passed", "answer_one_hop_away", "premature_stop"):
         row[metric] = answer_stats.get(metric)
@@ -425,6 +431,14 @@ def main():
         "RED",
         "F1_SG",
         "F1_REL",
+        *[
+            key
+            for metric in PATH_METRICS
+            for suffix in ("answer_correct", "answer_incorrect")
+            for key in (f"{metric}_{suffix}", f"{metric}_{suffix}_support")
+        ],
+        "path_count_answer_correct",
+        "path_count_answer_incorrect",
         "answer_within_path",
         "answer_within_path_count",
         "answer_within_path_support",
