@@ -13,8 +13,7 @@ ${direction_rule}- Set "stop" to true when the current entity, or the destinatio
 - Otherwise, select the action that best continues the reasoning path and set "stop" to false.
 - Resolve every relationship phrase in the question from the start entity outward; do not skip a modifier just because a nearby entity seems plausible.
 - Do not stop at an intermediate entity that answers only part of the question.
-- If the current entity or selected destination fully answers the question, stop there immediately.
-- Base your decision only on the ${evidence_scope}.
+- If the current entity or selected destination fully answers the question, stop there immediately; - Base your decision only on the ${evidence_scope}.
 
 Return exactly one JSON object and NOTHING ELSE.
 Move and continue: {"action": 0, "stop": false}
