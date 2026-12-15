@@ -35,6 +35,10 @@ def best_path_fidelity_score(
     predicted_path: TripletList,
     reference_paths: PathList,
     relation_chain: RelationChain | None,
+    *,
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    reference_directions: list[str] | None = None,
 ) -> MetricScores | None:
     """Apply the benchmark multi-reference and relation-only scoring rules."""
     if not reference_paths and relation_chain is None:
@@ -43,6 +47,9 @@ def best_path_fidelity_score(
         predicted_path=predicted_path,
         reference_paths=reference_paths or None,
         reference_relation_chain=relation_chain,
+        start_entity=start_entity,
+        bidirectional=bidirectional,
+        reference_directions=reference_directions,
     )
 
 

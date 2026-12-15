@@ -180,16 +180,64 @@ def relation_sequence(path: Iterable[Sequence[Any]]) -> RelationChain:
     return [edge[1] for edge in _normalize_path(path)]
 
 
+def relation_destination_sequence(
+    path: Iterable[Sequence[Any]],
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    directions: Sequence[str] | None = None,
+) -> List[Tuple[RelationId, EntityId]] | None:
+    """Project a contiguous canonical path into (relation, actual destination) pairs.
+
+    For bidirectional reference paths, explicit directions take precedence over
+    inference. In their absence, replay from the source. Directed legacy callers
+    without a source can infer it from the first head.
+    """
+    edges = _normalize_path(path)
+    if not bidirectional:
+        directions = None
+    if directions is not None and (
+        isinstance(directions, str) or len(directions) != len(edges)
+        or any(direction not in {"->", "<-"} for direction in directions)
+    ):
+        return None
+    if not edges:
+        return []
+    if start_entity is None:
+        if bidirectional and directions is None:
+            return None
+        start_entity = edges[0][2] if directions and directions[0] == "<-" else edges[0][0]
+    current = start_entity
+    pairs = []
+    for i, edge in enumerate(edges):
+        h, r, t = edge
+        if directions is not None:
+            source, destination = (h, t) if directions[i] == "->" else (t, h)
+            if current != source:
+                return None
+        else:
+            try:
+                destination = action_destination(current, edge, bidirectional)
+            except ValueError:
+                return None
+        pairs.append((r, destination))
+        current = destination
+    return pairs
+
+
 def score_path_fidelity(
     predicted_path: Iterable[Sequence[Any]],
     reference_path: Iterable[Sequence[Any]] | None = None,
     reference_relation_chain: Sequence[RelationId] | None = None,
     control_relations: Set[RelationId] | None = None,
+    *,
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    reference_directions: Sequence[str] | None = None,
 ) -> MetricScores:
     """
-    Score one directed trajectory against a reference path or relation chain.
+    Score one trajectory against a reference path or relation chain.
 
-    Public benchmark keys are PED, RED, F1_SG, and F1_REL. Additional exact,
+    Public benchmark keys are PED, RTED, RED, F1_SG, and F1_REL. Additional exact,
     prefix, and multiset-triplet diagnostics are retained for compatibility.
 
     Args:
@@ -201,10 +249,12 @@ def score_path_fidelity(
     Returns:
         MetricScores: Path-fidelity metric names mapped to scores or None.
     """
-    predicted = remove_control_edges(predicted_path, control_relations)
+    raw_predicted = _normalize_path(predicted_path)
+    raw_reference = _normalize_path(reference_path)
+    predicted = remove_control_edges(raw_predicted, control_relations)
     reference = (
-        remove_control_edges(reference_path, control_relations)
-        if reference_path is not None
+        remove_control_edges(raw_reference, control_relations)
+        if raw_reference is not None
         else None
     )
     predicted_relations = relation_sequence(predicted)
@@ -234,6 +284,7 @@ def score_path_fidelity(
 
     result: MetricScores = {
         "PED": None,
+        "RTED": None,
         "RED": red,
         "F1_SG": None,
         "F1_REL": f1_rel,
@@ -264,6 +315,26 @@ def score_path_fidelity(
         return result
 
     result["PED"] = float(levenshtein_edit_distance(predicted, reference))
+
+    # Replay before filtering control relations so that directions stay aligned
+    # with the original path. Both paths must share the question's source.
+    source = start_entity
+    if source is None and raw_reference:
+        if not bidirectional:
+            source = raw_reference[0][0]
+        elif reference_directions and reference_directions[0] in {"->", "<-"}:
+            source = raw_reference[0][2 if reference_directions[0] == "<-" else 0]
+    if source is not None or (not raw_predicted and not raw_reference):
+        predicted_pairs = relation_destination_sequence(raw_predicted, source, bidirectional)
+        reference_pairs = relation_destination_sequence(
+            raw_reference, source, bidirectional, reference_directions,
+        )
+        if predicted_pairs is not None and reference_pairs is not None:
+            controls = DEFAULT_CONTROL_RELATIONS if control_relations is None else control_relations
+            result["RTED"] = float(levenshtein_edit_distance(
+                [pair for pair in predicted_pairs if pair[0] not in controls],
+                [pair for pair in reference_pairs if pair[0] not in controls],
+            ))
     result["F1_SG"] = precision_recall_f1(set(predicted), set(reference))[2]
     result["path_exact_match"] = float(predicted == reference)
 
@@ -288,6 +359,10 @@ def score_path_fidelity_against_references(
     reference_paths: PathList | None = None,
     reference_relation_chain: Sequence[RelationId] | None = None,
     control_relations: Set[RelationId] | None = None,
+    *,
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    reference_directions: Sequence[str] | None = None,
 ) -> MetricScores:
     """
     Score one prediction against multiple references using oracle aggregation rules.
@@ -301,6 +376,7 @@ def score_path_fidelity_against_references(
     Returns:
         MetricScores: Combined path-fidelity scores using min PED and max F1_SG over references.
     """
+    predicted_path = list(predicted_path)
     if not reference_paths:
         return score_path_fidelity(
             predicted_path,
@@ -313,6 +389,9 @@ def score_path_fidelity_against_references(
             predicted_path,
             reference_path=reference,
             control_relations=control_relations,
+            start_entity=start_entity,
+            bidirectional=bidirectional,
+            reference_directions=reference_directions,
         )
         for reference in reference_paths
     ]
@@ -336,8 +415,10 @@ def score_path_fidelity_against_references(
         control_relations=control_relations,
     )
 
+    rted_values = [score["RTED"] for score in per_reference if score["RTED"] is not None]
     combined: MetricScores = dict(best_diagnostic)
     combined.update({
+        "RTED": min(rted_values) if rted_values else None,
         "PED": min(score["PED"] for score in per_reference if score["PED"] is not None),
         "RED": relation_scores["RED"],
         "F1_SG": max(

@@ -171,7 +171,10 @@ def get_reference_relation_chains(row, reference_paths=None):
     return chains
 
 
-def score_path_against_references(predicted_path, reference_paths, relation_chains):
+def score_path_against_references(
+    predicted_path, reference_paths, relation_chains, *,
+    start_entity=None, bidirectional=False, reference_directions=None,
+):
     """Match MINERVA multi-reference semantics for PED/F1_SG and RED/F1_REL."""
     if not reference_paths and not relation_chains:
         return None
@@ -182,6 +185,9 @@ def score_path_against_references(predicted_path, reference_paths, relation_chai
         predicted_path,
         reference_paths,
         base_chain,
+        start_entity=start_entity,
+        bidirectional=bidirectional,
+        reference_directions=reference_directions,
     )
 
     if not relation_chains:
@@ -708,12 +714,18 @@ if __name__ == '__main__':
                 predicted_path,
                 reference_paths,
                 relation_chains,
+                start_entity=start_node,
+                bidirectional=args.bidirectional,
+                reference_directions=directions,
             )
             graph_path_score = (
                 score_path_against_references(
                     predicted_path,
                     graph_reference_paths,
                     relation_chains,
+                    start_entity=start_node,
+                    bidirectional=args.bidirectional,
+                    reference_directions=directions,
                 )
                 if has_graph_answers else None
             )
@@ -961,7 +973,7 @@ if __name__ == '__main__':
     overall_entity = statistics['overall']['final_entity']
     print(
         'Navigation Metrics (Answer / instance-micro): '
-        f"PED={overall_path.get('PED')}, "
+        f"PED={overall_path.get('PED')}, RTED={overall_path.get('RTED')}, "
         f"RED={overall_path.get('RED')}, "
         f"F1_SG={overall_path.get('F1_SG')}, "
         f"F1_REL={overall_path.get('F1_REL')}, "
@@ -980,7 +992,7 @@ if __name__ == '__main__':
         family_entity = statistics['overall'].get('final_entity_family_macro') or {}
         print(
             'Navigation Metrics (Answer / family-macro): '
-            f"PED={family_path.get('PED')}, "
+            f"PED={family_path.get('PED')}, RTED={family_path.get('RTED')}, "
             f"RED={family_path.get('RED')}, "
             f"F1_SG={family_path.get('F1_SG')}, "
             f"F1_REL={family_path.get('F1_REL')}, "
@@ -992,7 +1004,7 @@ if __name__ == '__main__':
         graph_entity = statistics['overall'].get('graph_final_entity') or {}
         print(
             'Navigation Metrics (Graph-Answer / instance-micro): '
-            f"PED={graph_path.get('PED')}, "
+            f"PED={graph_path.get('PED')}, RTED={graph_path.get('RTED')}, "
             f"RED={graph_path.get('RED')}, "
             f"F1_SG={graph_path.get('F1_SG')}, "
             f"F1_REL={graph_path.get('F1_REL')}, "
@@ -1004,7 +1016,7 @@ if __name__ == '__main__':
             graph_family_entity = statistics['overall'].get('graph_final_entity_family_macro') or {}
             print(
                 'Navigation Metrics (Graph-Answer / family-macro): '
-                f"PED={graph_family_path.get('PED')}, "
+                f"PED={graph_family_path.get('PED')}, RTED={graph_family_path.get('RTED')}, "
                 f"RED={graph_family_path.get('RED')}, "
                 f"F1_SG={graph_family_path.get('F1_SG')}, "
                 f"F1_REL={graph_family_path.get('F1_REL')}, "

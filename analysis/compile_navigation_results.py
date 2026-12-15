@@ -23,6 +23,7 @@ from pathlib import Path
 
 PATH_METRICS = [
     "PED",
+    "RTED",
     "RED",
     "F1_SG",
     "F1_REL",
@@ -420,6 +421,7 @@ def main():
         "Correct",
         "Accuracy",
         "PED",
+        "RTED",
         "RED",
         "F1_SG",
         "F1_REL",
