@@ -45,3 +45,48 @@ graph variant, display modes, memory, demonstrations, seed, and action/step
 limits. Use the KG selected for the intended evaluation to choose the prompt;
 annotation-only experiments are useful diagnostics, not a replacement for KG
 evaluation. Reserve the test split for the selected frozen configuration.
+
+### Run a controlled development sweep
+
+From the repository root, pass the same arguments you would supply to the
+navigation runner, excluding `--split-label`, `--prompt-dir`, and
+`--result-dir` (the sweep sets these). For example, for CWQ-Composition:
+
+```bash
+RESULT_ROOT=./results/navigation/prompt_sweep/cwq_original \
+bash scripts/kgqa_navigation_prompt_sweep.sh \
+    --dataset cwq_composition --hops n \
+    --entity-id-col MID --relation-id-col RID \
+    --graph-source kg --triplets-file triplets.txt --bidirectional \
+    --model-config configs/models/qwen3.json \
+    --entity-display hybrid --relation-display hybrid \
+    --navigation-approach tuple --memory-approach full \
+    --prompting-approach one-shot --n-shots 1 \
+    --demo-history-mode full --demo-max-actions 5 \
+    --max-navigation-steps 5 --max-actions 200 \
+    --max-actions-policy first --context-window 32768 \
+    --structured-output --temperature 0 --seed 42 --timeout 15
+```
+
+If necessary, supply `--qa-file-prefix cwq`. Use a different RESULT_ROOT
+for each graph variant or other experimental configuration not uniquely
+represented in runner filenames. For PQ/PQL, pass the appropriate triplet
+filename, QA prefix, and EID/RID columns; for Wikidata-based datasets use
+the appropriate QID/Property columns. For unencoded KGs, missing title maps
+are supported. Set directionality and step limits according to the dataset.
+Run zero-shot separately if desired. A small pilot can use
+`--max-questions 5`; do not select the final prompt on that pilot alone.
+
+```bash
+python analysis/compile_navigation_results.py \
+    --dataset cwq_composition --split-label dev \
+    --results-root ./results/navigation/prompt_sweep/cwq_original
+```
+
+The CSV includes PromptStyle (the default directory is named prompts),
+PromptFingerprint, accuracy, path fidelity, stopping and token metrics.
+Use `--include-partial` for pilots and `--include-annotation` for
+annotation-only diagnostics. Prefer terminal accuracy on a fixed development
+set as the primary selection criterion; use RTED/PED and stopping metrics
+as secondary diagnostics, comparing token cost as well. Do not mix graph
+variants, models, splits or prompting regimes when ranking candidates.
