@@ -404,8 +404,8 @@ def parse_args():
                         help='Prompt entity references: hybrid (title and ID), title, or id.')
     parser.add_argument('--relation-display', choices=DISPLAY_MODES, default='hybrid',
                         help='Prompt relation references: hybrid (title and ID), title, or id.')
-    parser.add_argument('--graph-source', choices=['full', 'annotation'], default='full',
-                        help='Use the full KG or a question-local graph of released annotated paths.')
+    parser.add_argument('--graph-source', choices=['kg', 'annotations'], default='kg',
+                        help='Use the selected KG triplet file or a question-local graph of released annotated paths.')
     parser.add_argument('--prompt-dir', type=Path, default=None,
                         help='Directory containing navigation_tuple.txt and navigation_relation.txt (default: repo prompts/).')
     parser.add_argument('--bidirectional', action='store_true',
@@ -502,7 +502,7 @@ if __name__ == '__main__':
         args.relation_id_col,
     )
 
-    annotation_only = args.graph_source == 'annotation'
+    annotation_only = args.graph_source == 'annotations'
     # Annotation-only runs deliberately do not load the shared KG at all.
     if annotation_only:
         all_triplets = set()
@@ -1017,7 +1017,7 @@ if __name__ == '__main__':
                           if args.max_actions is not None else '_fullactions')
     structured_suffix = '_structured' if args.structured_output else '_unstructured'
     direction_suffix = '_bidirectional' if args.bidirectional else ''
-    graph_suffix = '_annotation' if annotation_only else ''
+    graph_suffix = '_annotations' if annotation_only else ''
     display_suffix = f"_ent{args.entity_display}_rel{args.relation_display}"
     prompt_suffix = f"_prompt{client.prompt_style.fingerprint[:12]}"
     results_file = os.path.join(
@@ -1061,6 +1061,7 @@ if __name__ == '__main__':
             'structured_output': args.structured_output,
             'graph_directionality': 'bidirectional' if args.bidirectional else 'outgoing',
             'graph_source': args.graph_source,
+            'triplets_file': None if annotation_only else args.triplets_file,
             'entity_display': args.entity_display,
             'relation_display': args.relation_display,
             'prompt_dir': str(client.prompt_style.directory),

@@ -131,6 +131,12 @@ def termination_value(section_stats, reason):
     return termination_reasons.get(reason, 0)
 
 
+def graph_source(config):
+    """Normalize legacy labels when compiling old and new experiment results."""
+    source = config.get("graph_source", "kg")
+    return {"full": "kg", "annotation": "annotations"}.get(source, source)
+
+
 def make_row(
     config,
     section_name,
@@ -160,7 +166,7 @@ def make_row(
             config.get("requested_prompting_approach"),
         ),
         "Format": output_format(config),
-        "GraphSource": config.get("graph_source", "full"),
+        "GraphSource": graph_source(config),
         "SplitLabel": config.get("split_label", "test"),
         "EntityDisplay": config.get("entity_display", "legacy"),
         "RelationDisplay": config.get("relation_display", "legacy"),
@@ -313,7 +319,7 @@ def main():
         if config.get("split_label", "test") != args.split_label:
             continue
 
-        if not args.include_annotation and config.get("graph_source") == "annotation":
+        if not args.include_annotation and graph_source(config) == "annotations":
             continue
 
         # Skip sample/debug runs by default.
