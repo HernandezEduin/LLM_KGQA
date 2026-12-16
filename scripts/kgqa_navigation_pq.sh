@@ -11,8 +11,8 @@ model_configs=(
 )
 if [[ -n "${MODEL_CONFIG:-}" ]]; then model_configs=("$MODEL_CONFIG"); fi
 read -r -a datasets <<< "${DATASETS:-pq pql}"
-read -r -a variants <<< "${DATASET_VARIANTS:-${DATASET_VARIANT:-filtered}}"
-read -r -a prompting_modes <<< "${PROMPTING_MODES:-one-shot}"
+read -r -a variants <<< "${DATASET_VARIANTS:-${DATASET_VARIANT:-filtered source}}"
+read -r -a prompting_modes <<< "${PROMPTING_MODES:-zero-shot one-shot}"
 
 for prompting in "${prompting_modes[@]}"; do
     for dataset in "${datasets[@]}"; do

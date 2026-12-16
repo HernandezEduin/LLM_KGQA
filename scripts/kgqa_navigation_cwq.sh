@@ -3,9 +3,15 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/navigation_defaults.sh"
 
-# Qwen3 is committed. Select a local Qwen3.5 profile explicitly via MODEL_CONFIG.
-model_configs=("${MODEL_CONFIG:-configs/models/qwen3.json}")
 datasets=(cwq_composition)
+# Keep the existing model matrix; override with MODEL_CONFIG if desired.
+model_configs=(
+    "configs/models/qwen3.5.json"
+    "configs/models/qwen3.json"
+    "configs/models/gemma4.json"
+    "configs/models/ministral-3-instruct-q4.json"
+)
+if [[ -n "${MODEL_CONFIG:-}" ]]; then model_configs=("$MODEL_CONFIG"); fi
 read -r -a variants <<< "${DATASET_VARIANTS:-${DATASET_VARIANT:-original}}"
 read -r -a prompting_modes <<< "${PROMPTING_MODES:-zero-shot one-shot}"
 
