@@ -178,6 +178,49 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
                 "--show-navigation": True, "--result-dir": "./results/navigation/annotations",
             })
 
+    def test_legacy_pq_config_and_restored_run_summary(self):
+        # Match the original standalone PQ/PQL launcher with the same model
+        # and variants, rather than comparing different default run matrices.
+        result, calls = self.invoke("kgqa_navigation_pq.sh",
+                                    MODEL_CONFIG="configs/models/qwen3.5.json",
+                                    DATASET_VARIANTS="filtered source")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 4)
+        for call in calls:
+            variant = self.value(call, "--qa-file-prefix")
+            self.assert_profile(call, {
+                "--model-config": "configs/models/qwen3.5.json", "--hops": "n",
+                "--triplets-file": f"{variant}_triplets.txt", "--entity-id-col": "EID",
+                "--relation-id-col": "RID", "--max-navigation-steps": 3,
+                "--prompting-approach": "one-shot", "--n-shots": 1,
+                "--demo-history-mode": "full", "--demo-max-actions": 5,
+                "--max-actions": 200, "--context-window": 32768, "--navigation-approach": "tuple",
+                "--memory-approach": "full", "--result-dir": f"./results/navigation/{variant}",
+                "--seed": 42, "--temperature": 0, "--timeout-cooldown": 0,
+                "--max-parse-retries": 0, "--structured-output": True, "--timeout": 15,
+                "--graph-source": "kg", "--entity-display": "hybrid",
+                "--relation-display": "hybrid", "--max-actions-policy": "first",
+                "--split-label": "test", "--prompt-dir": "./prompts", "--bidirectional": None,
+            })
+        for label, value in (
+            ("Dataset", "pql"), ("Variant", "source"), ("Triplets", "source_triplets.txt"),
+            ("QA prefix", "source"), ("Model profile", "configs/models/qwen3.5.json"),
+            ("Prompting", "one-shot"), ("Structured", "true"), ("Max steps", "3"),
+            ("Max actions", "200"), ("Context window", "32768"), ("Temperature", "0"),
+            ("Seed", "42"), ("Result directory", "./results/navigation/source"),
+        ):
+            self.assertIn(f"{label + ':':23} {value}\n", result.stdout)
+
+    def test_summary_uses_actual_zero_shot_and_annotation_settings(self):
+        result, calls = self.invoke("kgqa_navigation_cwq.sh", DATASET_VARIANT="annotations",
+                                    MODEL_CONFIG="local.json", PROMPTING_MODES="zero-shot")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 1)
+        for label, value in (("Graph source", "annotations"), ("Triplets", "not loaded (annotation graph)"),
+                             ("Prompting", "zero-shot"), ("Shots", "0"), ("Direction", "bidirectional")):
+            self.assertIn(f"{label + ':':23} {value}\n", result.stdout)
+        self.assertNotIn("Demo max actions:", result.stdout)
+
     def test_auto_schema_family(self):
         for dataset, expected, specialized in (
             ("kinship", 11, None),
@@ -326,6 +369,10 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
             "--show-navigation": True, "--debug": True,
             "--triplets-file": "filtered_triplets.txt", "--qa-file-prefix": "filtered",
         })
+        for label, value in (("Model profile", "chosen.json"), ("Max actions", "77"),
+                             ("Timeout (s)", "25"), ("Prompting", "zero-shot"),
+                             ("Split", "dev"), ("Prompt directory", "./prompts/variants/01_concise")):
+            self.assertIn(f"{label + ':':23} {value}\n", result.stdout)
 
     def test_shorthand_multiple_datasets_and_modes(self):
         result, calls = self.invoke(

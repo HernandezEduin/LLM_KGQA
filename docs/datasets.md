@@ -129,6 +129,10 @@ Common batch overrides: `SPLIT_LABEL` (default test), `MODEL_CONFIG`,
 Source/Filtered, seeds, and annotations use distinct subdirectories. Set
 `RESULT_ROOT` to change the base directory.
 
+Before each run the shared launcher prints the resolved experiment summary
+from the actual runner arguments, including the selected graph/QA variant,
+model, prompting and resource limits, prompt directory, and output directory.
+
 The direct Python runner remains available for arbitrary overrides outside
 these presets. The development prompt sweep also accepts `DATASETS`,
 `MODEL_CONFIG`, `PROMPTING_MODES`, and variant selection using the same

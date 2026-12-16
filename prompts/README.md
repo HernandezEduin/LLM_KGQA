@@ -92,6 +92,8 @@ The shorthand also accepts `MAX_QUESTIONS`, `SHOW_NAVIGATION`, and `DEBUG`.
 Explicit runner arguments (such as `--dataset`, `--model-config`, and
 `--prompting-approach`) override the shorthand values. Both a dataset and
 model selection are required for shorthand, to avoid silent runner defaults.
+Each prompt run prints a resolved configuration summary before inference,
+including the actual prompt directory, model, and dataset settings.
 
 The sweep now sources the [shared dataset profiles](../docs/datasets.md).
 The full command above still works; explicit runner arguments take precedence.

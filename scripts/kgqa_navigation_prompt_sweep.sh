@@ -20,8 +20,8 @@ run_sweep() {
     shift 2
     local result_root="${RESULT_ROOT:-./results/navigation/prompt_sweep}"
     local kg_schema="${KG_SCHEMA:-general}"
-    local dataset style prompt_dir
-    local -a runner_args=("$@") styles=(
+    local dataset style prompt_dir resolved_variant=""
+    local -a command_args=() runner_args=("$@") styles=(
         default
         01_concise
         02_stop_first
@@ -41,6 +41,7 @@ run_sweep() {
         if navigation_has_dataset "$dataset"; then
             navigation_apply_defaults "$dataset" "$variant" "$@"
             runner_args=("${NAV_RUNNER_ARGS[@]}")
+            resolved_variant="$NAV_VARIANT"
             if [[ ( -z "${RESULT_ROOT:-}" || "$force_variant_suffix" == true ) && -n "$NAV_RESULT_SUFFIX" ]]; then
                 result_root="${result_root%/}/$NAV_RESULT_SUFFIX"
             fi
@@ -76,11 +77,14 @@ run_sweep() {
             prompt_dir="./prompts/variants/$style"
         fi
         printf '\n=== Development prompt style: %s ===\n' "$style"
-        "$python_bin" ./kgqa_navigation.py \
-            "${runner_args[@]}" \
-            --split-label dev \
-            --prompt-dir "$prompt_dir" \
+        command_args=(
+            "${runner_args[@]}"
+            --split-label dev
+            --prompt-dir "$prompt_dir"
             --result-dir "$result_root"
+        )
+        navigation_print_run_summary "$resolved_variant" "${command_args[@]}"
+        "$python_bin" ./kgqa_navigation.py "${command_args[@]}"
     done
 }
 

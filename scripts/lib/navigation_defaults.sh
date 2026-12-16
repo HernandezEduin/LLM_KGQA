@@ -86,11 +86,81 @@ navigation_apply_defaults() {
     done
 }
 
+# Print the exact options selected for the upcoming run. When an option is
+# omitted, label it as a runner default rather than duplicating Python defaults.
+navigation_summary_option() {
+    local label="$1" option="$2" fallback="$3" value
+    shift 3
+    if navigation_has_option "$option" "$@"; then
+        value=$(navigation_option_value "$option" "$@") || return $?
+    else
+        value="$fallback"
+    fi
+    printf '%-23s %s\n' "$label:" "$value"
+}
+
+navigation_print_run_summary() {
+    local variant="$1" graph_source structured=false direction=outgoing prompting shots
+    shift
+    graph_source=$(navigation_option_value --graph-source "$@" || printf 'kg')
+    prompting=$(navigation_option_value --prompting-approach "$@" || printf 'zero-shot')
+    shots=$(navigation_option_value --n-shots "$@" || printf '0')
+    # The runner promotes one-shot with an omitted/zero shot count to one.
+    if [[ "$prompting" == one-shot && "$shots" == 0 ]]; then shots=1; fi
+    if navigation_has_option --bidirectional "$@"; then direction=bidirectional; fi
+    if navigation_has_option --structured-output "$@"; then structured=true; fi
+
+    printf '\n============================================================\n'
+    navigation_summary_option "Dataset" --dataset "runner default" "$@"
+    printf '%-23s %s\n' "Variant:" "${variant:-runner/custom}"
+    navigation_summary_option "Split" --split-label "runner default" "$@"
+    navigation_summary_option "Graph source" --graph-source "kg (runner default)" "$@"
+    if [[ "$graph_source" == annotations ]]; then
+        printf '%-23s %s\n' "Triplets:" "not loaded (annotation graph)"
+    else
+        navigation_summary_option "Triplets" --triplets-file "triplets.txt (runner default)" "$@"
+    fi
+    navigation_summary_option "QA prefix" --qa-file-prefix "none" "$@"
+    navigation_summary_option "Hops" --hops "runner default" "$@"
+    printf '%-23s %s\n' "Direction:" "$direction"
+    navigation_summary_option "Entity ID column" --entity-id-col "not supplied (optional map)" "$@"
+    navigation_summary_option "Relation ID column" --relation-id-col "not supplied (optional map)" "$@"
+    navigation_summary_option "Entity display" --entity-display "runner default" "$@"
+    navigation_summary_option "Relation display" --relation-display "runner default" "$@"
+    navigation_summary_option "Model profile" --model-config "runner default" "$@"
+    navigation_summary_option "Prompt directory" --prompt-dir "repository prompts (runner default)" "$@"
+    navigation_summary_option "Prompting" --prompting-approach "zero-shot (runner default)" "$@"
+    printf '%-23s %s\n' "Shots:" "$shots"
+    if [[ "$shots" != 0 ]]; then
+        navigation_summary_option "Demo history" --demo-history-mode "runner default" "$@"
+        navigation_summary_option "Demo max actions" --demo-max-actions "runner default" "$@"
+    fi
+    navigation_summary_option "Navigation" --navigation-approach "runner default" "$@"
+    navigation_summary_option "Memory" --memory-approach "runner default" "$@"
+    printf '%-23s %s\n' "Structured:" "$structured"
+    navigation_summary_option "Max steps" --max-navigation-steps "runner default" "$@"
+    navigation_summary_option "Max actions" --max-actions "uncapped (runner default)" "$@"
+    navigation_summary_option "Action policy" --max-actions-policy "runner default" "$@"
+    navigation_summary_option "Context window" --context-window "runner default" "$@"
+    navigation_summary_option "Temperature" --temperature "runner default" "$@"
+    navigation_summary_option "Seed" --seed "runner default" "$@"
+    navigation_summary_option "Timeout (s)" --timeout "runner default" "$@"
+    navigation_summary_option "Timeout cooldown (s)" --timeout-cooldown "runner default" "$@"
+    navigation_summary_option "Parse retries" --max-parse-retries "runner default" "$@"
+    if navigation_has_option --question-idxs "$@"; then
+        printf '%-23s %s\n' "Question subset:" "explicit question indices"
+    else
+        navigation_summary_option "Max questions" --max-questions "all" "$@"
+    fi
+    navigation_summary_option "Result directory" --result-dir "runner default" "$@"
+    printf '============================================================\n\n'
+}
+
 # Common controlled-test runner. The batch scripts choose models and modes.
 navigation_run() {
     local dataset="$1" variant="$2" model_config="$3" prompting="$4"
     local root="${RESULT_ROOT:-./results/navigation}" result_dir
-    local -a prompt_flags=() debug_flags=()
+    local -a prompt_flags=() debug_flags=() runner_args=()
     navigation_dataset_defaults "$dataset" "$variant" || return $?
     result_dir="$root"
     if [[ -n "$NAV_RESULT_SUFFIX" ]]; then
@@ -107,15 +177,17 @@ navigation_run() {
     if [[ "${SHOW_NAVIGATION:-false}" == true ]]; then debug_flags+=(--show-navigation); fi
     if [[ "${DEBUG:-false}" == true ]]; then debug_flags+=(--debug); fi
 
-    printf '\n=== %s / %s / %s / %s ===\n' "$dataset" "$NAV_VARIANT" "$model_config" "$prompting"
-    "${PYTHON_BIN:-python}" ./kgqa_navigation.py \
-        "${NAV_DATASET_ARGS[@]}" \
-        --model-config "$model_config" \
-        --split-label "${SPLIT_LABEL:-test}" \
-        --prompt-dir "${PROMPT_DIR:-./prompts}" \
-        --navigation-approach tuple --memory-approach full \
-        --result-dir "$result_dir" \
-        "${prompt_flags[@]}" "${debug_flags[@]}" \
-        --structured-output --temperature 0 --seed 42 \
+    runner_args=(
+        "${NAV_DATASET_ARGS[@]}"
+        --model-config "$model_config"
+        --split-label "${SPLIT_LABEL:-test}"
+        --prompt-dir "${PROMPT_DIR:-./prompts}"
+        --navigation-approach tuple --memory-approach full
+        --result-dir "$result_dir"
+        "${prompt_flags[@]}" "${debug_flags[@]}"
+        --structured-output --temperature 0 --seed 42
         --timeout 15 --timeout-cooldown 0 --max-parse-retries 0
+    )
+    navigation_print_run_summary "$NAV_VARIANT" "${runner_args[@]}"
+    "${PYTHON_BIN:-python}" ./kgqa_navigation.py "${runner_args[@]}"
 }
