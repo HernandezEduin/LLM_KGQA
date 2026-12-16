@@ -4,8 +4,8 @@ set -euo pipefail
 # Run from the repository root. Each invocation is one controlled experiment.
 # Supply dataset-specific runner arguments after the script name.
 # The sweep owns --split-label, --prompt-dir and --result-dir.
-result_root="${RESULT_ROOT:-./results/navigation/prompt_sweep}
-python_bin="${PYTHON_BIN:-python}
+result_root="${RESULT_ROOT:-./results/navigation/prompt_sweep}"
+python_bin="${PYTHON_BIN:-python}"
 for arg in "$@"; do
     case "$arg" in
         --split-label|--split-label=*|--prompt-dir|--prompt-dir=*|--result-dir|--result-dir=*)
