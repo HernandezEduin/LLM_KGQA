@@ -38,6 +38,11 @@ PATH_METRICS = [
 #     "reference_path_length",
 # ]
 
+NAVIGATION_BEHAVIOR_METRICS = (
+    "answer_within_path", "answer_passed", "answer_one_hop_away",
+    "remaining_gap", "premature_stop",
+)
+
 EFFICIENCY_METRICS = [
     "actual_llm_calls",
     "logical_decisions",
@@ -192,7 +197,7 @@ def make_row(
     for suffix in ("answer_correct", "answer_incorrect"):
         row[f"path_count_{suffix}"] = path_stats.get(f"count_{suffix}")
 
-    for metric in ("answer_within_path", "answer_passed", "answer_one_hop_away", "premature_stop"):
+    for metric in NAVIGATION_BEHAVIOR_METRICS:
         row[metric] = answer_stats.get(metric)
         row[f"{metric}_count"] = answer_stats.get(f"{metric}_count")
         row[f"{metric}_support"] = answer_stats.get(f"{metric}_support")
@@ -441,18 +446,11 @@ def main():
         ],
         "path_count_answer_correct",
         "path_count_answer_incorrect",
-        "answer_within_path",
-        "answer_within_path_count",
-        "answer_within_path_support",
-        "answer_passed",
-        "answer_passed_count",
-        "answer_passed_support",
-        "answer_one_hop_away",
-        "answer_one_hop_away_count",
-        "answer_one_hop_away_support",
-        "premature_stop",
-        "premature_stop_count",
-        "premature_stop_support",
+        *[
+            key
+            for metric in NAVIGATION_BEHAVIOR_METRICS
+            for key in (metric, f"{metric}_count", f"{metric}_support")
+        ],
         "actual_llm_calls",
         "logical_decisions",
         "executed_graph_edges",

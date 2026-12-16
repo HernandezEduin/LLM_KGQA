@@ -466,12 +466,16 @@ def score_single_final_entity(
     return score_answer_set({final_entity}, valid_answers)
 
 
-STOPPING_METRICS = (
-    "answer_within_path", "answer_passed", "answer_one_hop_away", "premature_stop",
+NAVIGATION_BEHAVIOR_METRICS = (
+    "answer_within_path", "answer_passed", "answer_one_hop_away",
+    "remaining_gap", "premature_stop",
 )
 
+# Backward-compatible name for callers of the original stopping diagnostics.
+STOPPING_METRICS = NAVIGATION_BEHAVIOR_METRICS
 
-def score_stopping_behavior(
+
+def score_navigation_behavior(
     start_entity: EntityId,
     predicted_path: Iterable[Sequence[Any]],
     final_entity: EntityId | None,
@@ -480,14 +484,15 @@ def score_stopping_behavior(
     termination_reason: str | None,
     bidirectional: bool = False,
 ) -> MetricScores:
-    """Replay canonical edges and measure stopping against the episode graph.
+    """Replay canonical edges and measure navigation behavior against the episode graph.
 
     One-hop reachability requires that no valid answer has been visited and
     uses legal actions from the terminal entity before truncation. Premature
-    stop additionally requires an explicit model stop.
+    stop additionally requires an explicit model stop. Remaining gap records
+    episodes that neither visited an answer nor ended a legal hop from one.
     """
     answers = set(valid_answers)
-    unavailable: MetricScores = dict.fromkeys(STOPPING_METRICS)
+    unavailable: MetricScores = dict.fromkeys(NAVIGATION_BEHAVIOR_METRICS)
     if not answers:
         return unavailable
     current = start_entity
@@ -514,10 +519,15 @@ def score_stopping_behavior(
     )
     result["answer_passed"] = float(within and wrong)
     result["answer_one_hop_away"] = float(one_hop)
+    result["remaining_gap"] = float(wrong and not within and not one_hop)
     result["premature_stop"] = float(
         termination_reason == "llm_stop" and one_hop
     )
     return result
+
+
+# Keep the original callable available to downstream users.
+score_stopping_behavior = score_navigation_behavior
 
 
 def mean_available(values: Iterable[MetricValue]) -> MetricValue:
@@ -616,7 +626,7 @@ def aggregate_answer_metrics(
     scores: Sequence[Mapping[str, MetricValue]],
 ) -> AggregateMetricScores:
     """
-    Aggregate final-answer metrics over questions.
+    Aggregate final-answer and navigation-behavior metrics over questions.
 
     Args:
         scores (Sequence[Mapping[str, MetricValue]]): One answer metric record per question.
@@ -635,7 +645,7 @@ def aggregate_answer_metrics(
         "Hits1": hits1 or 0.0,
         "MRR": mrr,
     }
-    for metric in STOPPING_METRICS:
+    for metric in NAVIGATION_BEHAVIOR_METRICS:
         if any(metric in score for score in scores):
             values = [score.get(metric) for score in scores]
             result[metric] = mean_available(values)

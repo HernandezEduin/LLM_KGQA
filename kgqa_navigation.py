@@ -47,7 +47,8 @@ from utils.kgqa_navigation_metrics import (
     aggregate_single_prediction_metrics,
     aggregate_path_fidelity_by_answer,
     score_single_final_entity,
-    score_stopping_behavior,
+    score_navigation_behavior,
+    NAVIGATION_BEHAVIOR_METRICS,
 )
 
 
@@ -764,12 +765,12 @@ if __name__ == '__main__':
                 if has_graph_answers and final_entity is not None
                 else dict(missing_answer_score) if has_graph_answers else None
             )
-            answer_entity_score.update(score_stopping_behavior(
+            answer_entity_score.update(score_navigation_behavior(
                 start_node, predicted_path, final_entity, valid_answer_entities,
                 episode_index, status_info.get('termination_reason'), args.bidirectional,
             ))
             if graph_answer_entity_score is not None:
-                graph_answer_entity_score.update(score_stopping_behavior(
+                graph_answer_entity_score.update(score_navigation_behavior(
                     start_node, predicted_path, final_entity, graph_answer_entities,
                     episode_index, status_info.get('termination_reason'), args.bidirectional,
                 ))
@@ -1005,13 +1006,16 @@ if __name__ == '__main__':
         f"F1_REL={overall_path.get('F1_REL')}, "
         f"Hits1={overall_entity.get('Hits1')}, "
         f"MRR={overall_entity.get('MRR')}, "
-        f"answer_within_path={overall_entity.get('answer_within_path')}, "
-        f"answer_passed={overall_entity.get('answer_passed')}, "
-        f"answer_one_hop_away={overall_entity.get('answer_one_hop_away')}, "
-        f"premature_stop={overall_entity.get('premature_stop')}, "
         f"path_exact={overall_path.get('path_exact_match')}, "
         f"relation_exact={overall_path.get('relation_chain_exact_match')}, "
         f"triplet_f1={overall_path.get('triplet_f1')}"
+    )
+    print(
+        "Navigation Behavior (Answer / instance-micro): "
+        + ", ".join(
+            f"{metric}={overall_entity.get(metric)}"
+            for metric in NAVIGATION_BEHAVIOR_METRICS
+        )
     )
     if has_family_metadata:
         family_path = statistics['overall'].get('path_fidelity_family_macro') or {}

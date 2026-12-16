@@ -102,16 +102,24 @@ Use `--split-label test` (default), `--split-label dev` for hyperparameter tunin
 
 The earlier graph-source values `full` and `annotation` have been replaced by `kg` and `annotations`. Update CLI invocations accordingly. Existing result JSON files retain their original values; the compiler normalizes those legacy labels and still excludes annotation runs by default.
 
-## Stopping-behavior metrics
+## Navigation behavior metrics
 
 The controller replays canonical triplets from the source using the configured traversal direction. For each question and reference answer scope, `final_entity_score` (or `graph_final_entity_score`) contains:
 
 - `answer_within_path`: at least one valid answer was visited, including the initial source and final state.
 - `answer_passed`: an answer was visited but the terminal prediction is incorrect. Leaving an answer and later returning to any valid answer does not count.
 - `answer_one_hop_away`: the terminal prediction is incorrect, no valid answer has been visited (including the source), and at least one valid answer is reachable from the terminal entity in one legal action in the episode graph, before max-action truncation.
+- `remaining_gap`: no valid answer was visited and no valid answer is reachable from the terminal entity in one legal action in the untruncated episode graph.
 - `premature_stop`: the model explicitly stopped (`llm_stop`), never visited a valid answer, and a valid answer was one legal hop away. Automatic termination at max steps is not premature stopping by this definition.
 
-Each metric is 0/1 per applicable question. Missing valid answers or an invalid executed trajectory make the metrics unavailable; missing terminal predictions leave only the visited-path metric available. One-hop reachability follows the chosen directionality and uses the selected KG or question-specific annotation graph, never the gold path length alone. The existing overall/per-hop and family-macro aggregation applies to released and Graph-Answer scopes when present. Instance-micro results include metric means, positive counts, and support counts; the CSV compiler exposes the released-answer values. Rates are unconditional over supported questions, not conditional on misses. `answer_passed` and `answer_one_hop_away` are mutually exclusive; `premature_stop` is a subset of `answer_one_hop_away`. Results produced using the earlier definition of `answer_one_hop_away` must be recomputed for comparable rates.
+Each metric is 0/1 per applicable question. Missing valid answers or an invalid executed trajectory make the metrics unavailable; missing terminal predictions leave only the visited-path metric available. One-hop reachability follows the chosen directionality and uses the selected KG or question-specific annotation graph, never the gold path length alone. The existing overall/per-hop and family-macro aggregation applies to released and Graph-Answer scopes when present. Instance-micro results include metric means, positive counts, and support counts; the CSV compiler exposes the released-answer values. Rates are unconditional over supported questions, not conditional on misses. For each question with a valid replay, a consistent terminal prediction and a nonempty valid-answer set:
+
+- `Hits1 + answer_passed = answer_within_path`.
+- `answer_within_path + answer_one_hop_away + remaining_gap = 1`.
+- Equivalently, `Hits1 + answer_passed + answer_one_hop_away + remaining_gap = 1`.
+- `premature_stop` is a subset of `answer_one_hop_away` and must not be added separately.
+
+These decompositions hold for aggregate rates only when they use the same supported episodes and weighting. Always check the support counts: `answer_within_path` can be available without a terminal prediction, while `remaining_gap` is then unavailable (not a failure by default). The group is called navigation behavior, but the existing metric fields remain under the final-entity result keys for compatibility. Older results without `remaining_gap` retain an unavailable value in the compiler; results produced using the earlier definition of `answer_one_hop_away` must be recomputed for comparable rates.
 
 ## Relation-Entity / Relation-Tail Edit Distance (RTED)
 

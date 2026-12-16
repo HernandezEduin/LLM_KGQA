@@ -60,6 +60,7 @@
 
 - [x] Add stopping-behavior metrics (`answer_within_path`, `answer_passed`, `answer_one_hop_away`, and `premature_stop`) using canonical trajectory replay and the episode graph.
 - [x] Refine `answer_one_hop_away` to exclude trajectories that visited any valid answer, while retaining untruncated, direction-aware terminal-neighbor reachability; add regression tests.
+- [x] Group the stopping diagnostics as navigation behavior metrics; add `remaining_gap` with support/count aggregation, CSV export, and decomposition regression tests.
 - [x] Distinguish explicit model stopping at an answer from automatic termination at an answer.
 - [x] Add direction-aware Relation-Entity / Relation-Tail Edit Distance (RTED) with minimum-over-reference scoring.
 - [x] Add answer-conditioned path-fidelity metrics (`_answer_correct` and `_answer_incorrect`) with support counts based on terminal-answer correctness.
