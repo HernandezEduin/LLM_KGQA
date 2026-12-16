@@ -1,0 +1,45 @@
+{
+  "schema_version": 2,
+  "name": "qwen3.5",
+  "model": {
+    "id": "qwen3.5:9b",
+    "family": "qwen3",
+    "parameter_size": "9.7B"
+  },
+  "source": {
+    "provider": "ollama",
+    "repository": "qwen3.5",
+    "url": "https://ollama.com/library/qwen3.5:9b"
+  },
+  "runtime": {
+    "provider": "ollama",
+    "connection_type": "local"
+  },
+  "artifact": {
+    "format": "gguf",
+    "digest": "6488c96fa5faab64bb65cbd30d4289e20e6130ef535a93ef9a49f42eda893ea7",
+    "size_bytes": 6594474711
+  },
+  "variant": {
+    "instruction_tuned": false,
+    "quantization": {
+      "enabled": true,
+      "bits": 4,
+      "format": "Q4_K_M"
+    }
+  },
+  "capabilities": {
+    "context_window": 262144,
+    "embedding_length": 4096,
+    "native": [
+      "completion",
+      "tools",
+      "thinking"
+    ],
+    "completion": true,
+    "tools": true,
+    "thinking": true,
+    "vision": true,
+    "structured_output": true
+  }
+}
