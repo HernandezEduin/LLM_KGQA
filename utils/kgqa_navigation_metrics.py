@@ -482,8 +482,9 @@ def score_stopping_behavior(
 ) -> MetricScores:
     """Replay canonical edges and measure stopping against the episode graph.
 
-    One-hop reachability uses legal actions before truncation. Premature stop
-    requires an explicit model stop before any answer has been visited.
+    One-hop reachability requires that no valid answer has been visited and
+    uses legal actions from the terminal entity before truncation. Premature
+    stop additionally requires an explicit model stop.
     """
     answers = set(valid_answers)
     unavailable: MetricScores = dict.fromkeys(STOPPING_METRICS)
@@ -507,14 +508,14 @@ def score_stopping_behavior(
         return result
 
     wrong = final_entity not in answers
-    one_hop = wrong and any(
+    one_hop = wrong and not within and any(
         action_destination(final_entity, edge, bidirectional) in answers
         for edge in outgoing_index.get(final_entity, [])
     )
     result["answer_passed"] = float(within and wrong)
     result["answer_one_hop_away"] = float(one_hop)
     result["premature_stop"] = float(
-        termination_reason == "llm_stop" and not within and one_hop
+        termination_reason == "llm_stop" and one_hop
     )
     return result
 
