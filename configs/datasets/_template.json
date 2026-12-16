@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "name": "new_dataset",
+  "description": "Replace this description and the dataset name when copying this template.",
+  "kg_schema": "general",
+  "navigation": {
+    "hops": "n",
+    "max_navigation_steps": 3,
+    "max_actions": 200,
+    "context_window": 32768,
+    "entity_id_col": "QID",
+    "relation_id_col": "Property",
+    "bidirectional": false,
+    "entity_display": "hybrid",
+    "relation_display": "hybrid",
+    "max_actions_policy": "first"
+  },
+  "default_variant": "original",
+  "pair_graph_qa": false,
+  "allow_qa_prefix_env_override": false,
+  "variants": {
+    "original": {
+      "graph_source": "kg",
+      "triplets_file": "triplets.txt",
+      "qa_file_prefix": "",
+      "result_suffix": ""
+    }
+  }
+}

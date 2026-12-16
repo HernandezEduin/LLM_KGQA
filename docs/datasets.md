@@ -52,9 +52,13 @@ See [Reproducibility](reproducibility.md) for the experiment scripts and configu
 
 ## Shared navigation dataset defaults
 
-The shell profiles live in [`scripts/lib/navigation_defaults.sh`](../scripts/lib/navigation_defaults.sh).
-The batch launchers and development prompt sweep source the same file. The
-Python runner's standalone CLI defaults are unchanged.
+Individual JSON dataset cards live in [`configs/datasets/`](../configs/datasets/README.md).
+Each dataset has its own card. The batch launchers and development prompt sweep
+read those cards using
+[`scripts/lib/navigation_defaults.sh`](../scripts/lib/navigation_defaults.sh).
+Copy [`_template.json`](../configs/datasets/_template.json) to add a new
+dataset without editing the launcher. The Python runner's standalone CLI
+defaults are unchanged.
 
 All profiles use `--hops n`, the `first` action-cap policy, hybrid entity
 display, and the shared KG by default.

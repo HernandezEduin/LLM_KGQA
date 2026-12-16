@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "name": "pql",
+  "description": "PathQuestion-Large: Filtered default; Source optional.",
+  "kg_schema": "freebase",
+  "navigation": {
+    "hops": "n",
+    "max_navigation_steps": 3,
+    "max_actions": 200,
+    "context_window": 32768,
+    "entity_id_col": "EID",
+    "relation_id_col": "RID",
+    "bidirectional": false,
+    "entity_display": "hybrid",
+    "relation_display": "hybrid",
+    "max_actions_policy": "first"
+  },
+  "default_variant": "filtered",
+  "pair_graph_qa": true,
+  "allow_qa_prefix_env_override": false,
+  "variants": {
+    "filtered": {
+      "graph_source": "kg",
+      "triplets_file": "filtered_triplets.txt",
+      "qa_file_prefix": "filtered",
+      "result_suffix": "filtered"
+    },
+    "source": {
+      "graph_source": "kg",
+      "triplets_file": "source_triplets.txt",
+      "qa_file_prefix": "source",
+      "result_suffix": "source"
+    }
+  }
+}

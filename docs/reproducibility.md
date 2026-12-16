@@ -19,7 +19,7 @@ The script evaluates:
 - both zero-shot and one-shot prompting;
 - seed 42 and temperature 0.
 
-Dataset-specific limits are supplied by the shared [navigation dataset profiles](../scripts/lib/navigation_defaults.sh):
+Dataset-specific limits are supplied by the shared [navigation dataset cards](../configs/datasets/README.md):
 
 | Dataset | Max navigation steps | Max actions | Context window |
 | --- | ---: | ---: | ---: |

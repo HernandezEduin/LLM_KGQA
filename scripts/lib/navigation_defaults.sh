@@ -1,120 +1,30 @@
 #!/usr/bin/env bash
-# Shared dataset profiles and experiment helpers. Source from navigation scripts.
-# Dataset settings live here; model selection and prompting modes live in callers.
+# Shared card loader and experiment helpers. Dataset values live in JSON cards.
+NAV_CONFIG_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+NAV_DATASET_CARD_DIR="${DATASET_CONFIG_DIR:-$NAV_CONFIG_LIB_DIR/../../configs/datasets}"
 
-# Keep the supported profile list here so launchers need no dataset-specific
-# branching when a new profile is added.
+# A new card is automatically recognized by filename; no hard-coded registry.
 navigation_has_dataset() {
-    case "$1" in
-        kinship|mquake_single|mquake_multi|metaqa|pq|pql|cwq_composition) return 0 ;;
-        *) return 1 ;;
-    esac
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -f "$NAV_DATASET_CARD_DIR/$1.json" ]]
 }
 
 # Populate NAV_DATASET_ARGS, NAV_VARIANT, NAV_KG_SCHEMA, and NAV_RESULT_SUFFIX.
+# Keep the JSON loader separate from PYTHON_BIN (which may wrap model inference).
 navigation_dataset_defaults() {
-    local dataset="$1"
-    local variant="${2:-}"
-    local hops=n max_steps=3 max_actions=200 context_window=32768
-    local entity_id_col=QID relation_id_col=Property
-    local triplets_file=triplets.txt qa_prefix='' graph_source=kg
-    local bidirectional=false entity_display=hybrid relation_display=hybrid
-    NAV_KG_SCHEMA=general
-    NAV_RESULT_SUFFIX=''
-
-    case "$dataset" in
-        kinship)
-            max_actions=100
-            context_window=8192
-            ;;
-        mquake_single|mquake_multi)
-            max_steps=4
-            NAV_KG_SCHEMA=wikidata
-            ;;
-        metaqa)
-            entity_id_col=EID
-            relation_id_col=RID
-            ;;
-        pq|pql)
-            entity_id_col=EID
-            relation_id_col=RID
-            NAV_KG_SCHEMA=freebase
-            variant="${variant:-filtered}"
-            case "$variant" in
-                filtered|source)
-                    triplets_file="${variant}_triplets.txt"
-                    qa_prefix="$variant"
-                    NAV_RESULT_SUFFIX="$variant"
-                    ;;
-                *)
-                    echo "Unknown $dataset variant: $variant (use filtered or source)." >&2
-                    return 2
-                    ;;
-            esac
-            ;;
-        cwq_composition)
-            max_steps=5
-            entity_id_col=MID
-            relation_id_col=RID
-            relation_display=id
-            bidirectional=true
-            NAV_KG_SCHEMA=freebase
-            # Local runs use qa_nhop.csv; set QA_FILE_PREFIX=cwq for cwq_qa_nhop.csv.
-            qa_prefix="${QA_FILE_PREFIX:-}"
-            variant="${variant:-original}"
-            case "$variant" in
-                original) ;;
-                seeds)
-                    triplets_file=seeds.txt
-                    NAV_RESULT_SUFFIX=seeds
-                    ;;
-                annotations)
-                    graph_source=annotations
-                    NAV_RESULT_SUFFIX=annotations
-                    ;;
-                *)
-                    echo "Unknown CWQ variant: $variant (use original, seeds, or annotations)." >&2
-                    return 2
-                    ;;
-            esac
-            ;;
-        *)
-            echo "No navigation dataset defaults for: $dataset" >&2
-            return 2
-            ;;
-    esac
-
-    variant="${variant:-original}"
-    case "$dataset:$variant" in
-        kinship:original|mquake_single:original|mquake_multi:original|metaqa:original|pq:*|pql:*|cwq_composition:*) ;;
-        *) echo "Unknown $dataset variant: $variant (use original)." >&2; return 2 ;;
-    esac
-
-    NAV_VARIANT="$variant"
-    NAV_DATASET_ARGS=(
-        --dataset "$dataset"
-        --hops "$hops"
-        --entity-id-col "$entity_id_col"
-        --relation-id-col "$relation_id_col"
-        --graph-source "$graph_source"
-        --max-navigation-steps "$max_steps"
-        --max-actions "$max_actions"
-        --context-window "$context_window"
-        --entity-display "${ENTITY_DISPLAY:-$entity_display}"
-        --relation-display "${RELATION_DISPLAY:-$relation_display}"
-        --max-actions-policy "${MAX_ACTIONS_POLICY:-first}"
-    )
-    if [[ "$graph_source" == kg ]]; then
-        NAV_DATASET_ARGS+=(--triplets-file "$triplets_file")
+    local dataset="$1" variant="${2:-}" payload
+    local -a fields=()
+    shift 2
+    if ! navigation_has_dataset "$dataset"; then
+        echo "No navigation dataset card for: $dataset" >&2
+        return 2
     fi
-    if [[ -n "$qa_prefix" ]]; then
-        NAV_DATASET_ARGS+=(--qa-file-prefix "$qa_prefix")
-    fi
-    case "${BIDIRECTIONAL:-$bidirectional}" in
-        true) NAV_DATASET_ARGS+=(--bidirectional) ;;
-        false) ;;
-        *) echo "BIDIRECTIONAL must be true or false." >&2; return 2 ;;
-    esac
+    payload=$("${DATASET_CONFIG_PYTHON:-python3}" "$NAV_CONFIG_LIB_DIR/navigation_dataset_config.py" \
+        "$NAV_DATASET_CARD_DIR/$dataset.json" "$dataset" "$variant" "$@") || return $?
+    mapfile -t fields <<< "$payload"
+    NAV_VARIANT="${fields[0]}"
+    NAV_KG_SCHEMA="${fields[1]}"
+    NAV_RESULT_SUFFIX="${fields[2]}"
+    NAV_DATASET_ARGS=("${fields[@]:3}")
 }
 
 # Find an explicit runner option (supports both --flag value and --flag=value).
@@ -147,74 +57,16 @@ navigation_option_value() {
     printf '%s\n' "$value"
 }
 
-# Merge profile defaults into a low-level runner command without duplicating
-# explicit options. For PQ/PQL, keep the KG and QA variant paired.
+# Merge card defaults into a low-level runner command without duplicating
+# explicit options. The card loader resolves graph/QA variant choices.
 navigation_apply_defaults() {
     local dataset="$1" variant="${2:-}"
     shift 2
-    local triplets='' prefix='' graph_override='' candidate='' option value i
-    local explicit_triplets=false explicit_prefix=false
-    if navigation_has_option --triplets-file "$@"; then
-        triplets=$(navigation_option_value --triplets-file "$@") || return $?
-        explicit_triplets=true
-    fi
-    if navigation_has_option --qa-file-prefix "$@"; then
-        prefix=$(navigation_option_value --qa-file-prefix "$@") || return $?
-        explicit_prefix=true
-    fi
+    local graph_override='' option value i
     if navigation_has_option --graph-source "$@"; then
         graph_override=$(navigation_option_value --graph-source "$@") || return $?
     fi
-    case "$dataset" in
-        pq|pql)
-            case "$triplets" in
-                filtered_triplets.txt) candidate=filtered ;;
-                source_triplets.txt) candidate=source ;;
-                '') ;;
-                *) if [[ "$explicit_prefix" == false ]]; then
-                    echo "Custom PQ/PQL triplets require an explicit --qa-file-prefix." >&2; return 2
-                fi ;;
-            esac
-            case "$prefix" in
-                filtered|source)
-                    if [[ -n "$candidate" && "$candidate" != "$prefix" ]]; then
-                        echo "PQ/PQL triplets and QA prefix select different variants." >&2; return 2
-                    fi
-                    candidate="$prefix" ;;
-                '') if [[ "$explicit_prefix" == true && "$explicit_triplets" == false ]]; then
-                    echo "Custom PQ/PQL QA prefixes require an explicit --triplets-file." >&2; return 2
-                fi ;;
-                *) if [[ "$explicit_triplets" == false ]]; then
-                    echo "Custom PQ/PQL QA prefixes require an explicit --triplets-file." >&2; return 2
-                fi ;;
-            esac
-            if [[ -n "$variant" && -n "$candidate" && "$variant" != "$candidate" ]]; then
-                echo "DATASET_VARIANT conflicts with explicit PQ/PQL graph or QA options." >&2
-                return 2
-            fi
-            variant="${variant:-$candidate}"
-            ;;
-        cwq_composition)
-            if [[ "$graph_override" == annotations ]]; then
-                candidate=annotations
-            elif [[ "$triplets" == seeds.txt ]]; then
-                candidate=seeds
-            elif [[ "$triplets" == triplets.txt ]]; then
-                candidate=original
-            fi
-            if [[ -n "$variant" && -n "$candidate" && "$variant" != "$candidate" ]]; then
-                echo "DATASET_VARIANT conflicts with explicit CWQ graph options." >&2
-                return 2
-            fi
-            variant="${variant:-$candidate}"
-            if [[ "$variant" == annotations && "$graph_override" == kg ]]; then
-                echo "The CWQ annotations variant is incompatible with --graph-source kg." >&2
-                return 2
-            fi
-            ;;
-    esac
-
-    navigation_dataset_defaults "$dataset" "$variant" || return $?
+    navigation_dataset_defaults "$dataset" "$variant" "$@" || return $?
     NAV_RUNNER_ARGS=("$@")
     for ((i=0; i<${#NAV_DATASET_ARGS[@]}; i++)); do
         option="${NAV_DATASET_ARGS[i]}"

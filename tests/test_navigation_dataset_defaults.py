@@ -1,4 +1,5 @@
 """Dataset configuration and launcher tests (no LLM or dataset required)."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -25,6 +26,7 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
         self.env = os.environ.copy()
         for name in (
             "DATASET_VARIANT", "DATASET_VARIANTS", "DATASETS", "MODEL_CONFIG",
+            "DATASET_CONFIG_DIR", "DATASET_CONFIG_PYTHON",
             "PROMPTING_MODES", "KG_SCHEMA", "RESULT_ROOT", "QA_FILE_PREFIX",
             "ENTITY_DISPLAY", "RELATION_DISPLAY", "BIDIRECTIONAL",
             "MAX_ACTIONS_POLICY", "MAX_QUESTIONS", "SHOW_NAVIGATION", "DEBUG",
@@ -190,6 +192,76 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
                     self.assertIn("./prompts/variants/" + specialized,
                                   [self.value(c, "--prompt-dir") for c in calls])
         result, calls = self.invoke(SWEEP, ["--dataset", "outside"], KG_SCHEMA="auto")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(calls, [])
+
+    def test_copy_template_and_discover_new_card(self):
+        template = ROOT / "configs" / "datasets" / "_template.json"
+        card = json.loads(template.read_text())
+        card["name"] = "new_benchmark"
+        card["kg_schema"] = "wikidata"
+        card["navigation"]["max_navigation_steps"] = 7
+        card["navigation"]["max_actions"] = 123
+        card["default_variant"] = "reduced"
+        card["variants"]["reduced"] = {
+            "graph_source": "kg", "triplets_file": "small_graph.txt",
+            "qa_file_prefix": "small", "result_suffix": "reduced",
+        }
+        card_dir = self.root / "dataset cards"
+        card_dir.mkdir()
+        (card_dir / "new_benchmark.json").write_text(json.dumps(card))
+        result, calls = self.invoke(
+            SWEEP, ["--dataset", "new_benchmark", "--max-actions", "99"],
+            DATASET_CONFIG_DIR=str(card_dir), KG_SCHEMA="auto",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 14)
+        self.assert_profile(calls[0], {
+            "--dataset": "new_benchmark", "--max-navigation-steps": 7,
+            "--max-actions": 99, "--triplets-file": "small_graph.txt",
+            "--qa-file-prefix": "small",
+            "--result-dir": "./results/navigation/prompt_sweep/reduced",
+        })
+        result, calls = self.invoke(
+            "kgqa_navigation_runs.sh", DATASETS="new_benchmark",
+            DATASET_CONFIG_DIR=str(card_dir), MODEL_CONFIG="local.json",
+            PROMPTING_MODES="one-shot",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 1)
+        self.assert_profile(calls[0], {
+            "--dataset": "new_benchmark", "--max-actions": 123,
+            "--triplets-file": "small_graph.txt", "--qa-file-prefix": "small",
+            "--result-dir": "./results/navigation/reduced",
+        })
+
+    def test_invalid_card_does_not_launch_runner(self):
+        template = ROOT / "configs" / "datasets" / "_template.json"
+        card_dir = self.root / "cards"
+        card_dir.mkdir()
+        card_path = card_dir / "broken.json"
+        for problem in ("name", "max_actions", "variant", "annotation_triplets"):
+            with self.subTest(problem=problem):
+                card = json.loads(template.read_text())
+                card["name"] = "broken"
+                if problem == "name":
+                    card["name"] = "wrong_name"
+                elif problem == "max_actions":
+                    card["navigation"]["max_actions"] = -1
+                elif problem == "variant":
+                    card["default_variant"] = "missing"
+                else:
+                    card["variants"]["original"]["graph_source"] = "annotations"
+                card_path.write_text(json.dumps(card))
+                result, calls = self.invoke(
+                    SWEEP, ["--dataset", "broken"], DATASET_CONFIG_DIR=str(card_dir),
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Invalid navigation dataset configuration", result.stderr)
+                self.assertEqual(calls, [])
+
+    def test_template_is_not_a_recognized_dataset(self):
+        result, calls = self.invoke(SWEEP, ["--dataset", "_template"], KG_SCHEMA="auto")
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(calls, [])
 

@@ -84,6 +84,7 @@
 - [ ] Add support notes or adapters for additional KGQA datasets such as MetaQA and PathQuestion.
     - [x] Add PQ/PQL experiment scripts for Source and Filtered KG/QA variants.
     - [x] Centralize dataset-specific navigation defaults and reuse them in batch runners and prompt sweeps; select Filtered by default for PQ/PQL, with explicit Source overrides.
+    - [x] Split dataset defaults into individual JSON cards and provide a copyable template, automatic card discovery, validation, and regression tests.
     - [x] Add CWQ-style QA column compatibility (`Path`/`Paths`, `Rel-Key`, and `Direction`) for canonical bidirectional navigation.
     - [ ] Document dataset-specific setup, required columns, graph variants, and evaluation commands for PQ/PQL, CWQ-Composition, and MetaQA; verify end-to-end compatibility.
 - [x] Support datasets with optional entity/relation title mappings.

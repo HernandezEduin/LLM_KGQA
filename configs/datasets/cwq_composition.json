@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "name": "cwq_composition",
+  "description": "CWQ Composition: canonical bidirectional traversal and original, seed, or annotation graph.",
+  "kg_schema": "freebase",
+  "navigation": {
+    "hops": "n",
+    "max_navigation_steps": 5,
+    "max_actions": 200,
+    "context_window": 32768,
+    "entity_id_col": "MID",
+    "relation_id_col": "RID",
+    "bidirectional": true,
+    "entity_display": "hybrid",
+    "relation_display": "id",
+    "max_actions_policy": "first"
+  },
+  "default_variant": "original",
+  "pair_graph_qa": false,
+  "allow_qa_prefix_env_override": true,
+  "variants": {
+    "original": {
+      "graph_source": "kg",
+      "triplets_file": "triplets.txt",
+      "qa_file_prefix": "",
+      "result_suffix": ""
+    },
+    "seeds": {
+      "graph_source": "kg",
+      "triplets_file": "seeds.txt",
+      "qa_file_prefix": "",
+      "result_suffix": "seeds"
+    },
+    "annotations": {
+      "graph_source": "annotations",
+      "triplets_file": null,
+      "qa_file_prefix": "",
+      "result_suffix": "annotations"
+    }
+  }
+}
