@@ -69,8 +69,11 @@ def load_card(path, dataset):
         "entity_id_col", "relation_id_col", "bidirectional",
         "entity_display", "relation_display", "max_actions_policy",
     ))
-    for field in ("hops", "entity_id_col", "relation_id_col"):
-        text(nav[field], f"navigation.{field}")
+    text(nav["hops"], "navigation.hops")
+    for field in ("entity_id_col", "relation_id_col"):
+        # A null column means the dataset has no corresponding title map.
+        if nav[field] is not None:
+            text(nav[field], f"navigation.{field}")
     integer(nav["max_navigation_steps"], "navigation.max_navigation_steps", 0)
     if nav["max_actions"] is not None:
         integer(nav["max_actions"], "navigation.max_actions", 1)
@@ -183,12 +186,13 @@ def card_arguments(card, requested, runner_args, env):
     if card.get("allow_qa_prefix_env_override", False):
         prefix = text(env.get("QA_FILE_PREFIX") or prefix, "QA_FILE_PREFIX", empty=True)
 
-    args = [
-        "--dataset", card["name"], "--hops", nav["hops"],
-        "--entity-id-col", nav["entity_id_col"], "--relation-id-col", nav["relation_id_col"],
-        "--graph-source", variant["graph_source"],
-        "--max-navigation-steps", str(nav["max_navigation_steps"]),
-    ]
+    args = ["--dataset", card["name"], "--hops", nav["hops"]]
+    for field, flag in (("entity_id_col", "--entity-id-col"),
+                        ("relation_id_col", "--relation-id-col")):
+        if nav[field] is not None:
+            args.extend((flag, nav[field]))
+    args.extend(("--graph-source", variant["graph_source"],
+                 "--max-navigation-steps", str(nav["max_navigation_steps"])))
     if nav["max_actions"] is not None:
         args.extend(("--max-actions", str(nav["max_actions"])))
     args.extend(("--context-window", str(nav["context_window"]),

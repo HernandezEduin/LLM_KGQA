@@ -59,7 +59,10 @@ Python runner's CLI defaults are unchanged.
 | `variants` | Graph source, triplet filename, QA filename prefix, and result-directory suffix for each named variant. |
 
 The navigation field `max_actions` may be set to `null` to omit the action
-cap. Set `bidirectional` to true only when backward traversal is intended.
+cap. When an optional title mapping file is absent, set its corresponding
+`entity_id_col` or `relation_id_col` to JSON `null` and use `id` display if
+raw IDs are already human-readable (as in Kinship). The reader omits that
+ID-column CLI option; the runner handles missing mapping files. Set `bidirectional` to true only when backward traversal is intended.
 Use `hybrid`, `title`, or `id` for display fields, and `first`, `random`, or
 `question-aware` for the action-cap policy.
 

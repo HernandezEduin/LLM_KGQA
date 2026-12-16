@@ -89,6 +89,7 @@
     - [x] Add CWQ-style QA column compatibility (`Path`/`Paths`, `Rel-Key`, and `Direction`) for canonical bidirectional navigation.
     - [ ] Document dataset-specific setup, required columns, graph variants, and evaluation commands for PQ/PQL, CWQ-Composition, and MetaQA; verify end-to-end compatibility.
 - [x] Support datasets with optional entity/relation title mappings.
+    - [x] Allow null title-map column fields in dataset cards and use raw ID display for unencoded Kinship.
 - [x] Split shared LLM client logic from subgraph and navigation task clients.
 - [ ] Add preflight checks for annotated path continuity, direction alignment, source/answer consistency, and reference-triplet membership in the selected KG before long experiments.
 - [ ] Ensure result paths and metadata uniquely distinguish KG triplet files and QA prefixes (including Source/Filtered variants), explicit question subsets, and other experiment settings that can currently share filenames.

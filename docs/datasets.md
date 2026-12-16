@@ -60,18 +60,24 @@ Copy [`_template.json`](../configs/datasets/_template.json) to add a new
 dataset without editing the launcher. The Python runner's standalone CLI
 defaults are unchanged.
 
-All profiles use `--hops n`, the `first` action-cap policy, hybrid entity
-display, and the shared KG by default.
+All profiles use `--hops n`, the `first` action-cap policy, and the shared
+KG by default. Entity display is hybrid except for Kinship, which uses raw
+entity and relation IDs.
 
 | Dataset | Default graph | QA prefix | ID columns | Traversal | Max steps | Max actions | Context | Relation display | KG schema |
 | --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |
-| `kinship` | `triplets.txt` | none | QID / Property | outgoing | 3 | 100 | 8192 | hybrid | general |
+| `kinship` | `triplets.txt` | none | none / none | outgoing | 3 | 100 | 8192 | id | general |
 | `mquake_single` | `triplets.txt` | none | QID / Property | outgoing | 4 | 200 | 32768 | hybrid | Wikidata |
 | `mquake_multi` | `triplets.txt` | none | QID / Property | outgoing | 4 | 200 | 32768 | hybrid | Wikidata |
 | `metaqa` | `triplets.txt` | none | EID / RID | outgoing | 3 | 200 | 32768 | hybrid | general |
 | `pq` | `filtered_triplets.txt` | filtered | EID / RID | outgoing | 3 | 200 | 32768 | hybrid | Freebase |
 | `pql` | `filtered_triplets.txt` | filtered | EID / RID | outgoing | 3 | 200 | 32768 | hybrid | Freebase |
 | `cwq_composition` | `triplets.txt` | none | MID / RID | bidirectional | 5 | 200 | 32768 | id | Freebase |
+
+Kinship has neither `node_data.csv` nor `relation_data.csv`. Its card uses
+JSON `null` for both ID-column fields and `id` for both display fields. The
+card reader omits null ID-column flags; the runner already supports absent
+optional title-map files.
 
 The MetaQA title-column defaults assume EID/RID mapping files when provided;
 they have not been verified against a local MetaQA installation. CWQ uses

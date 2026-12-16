@@ -69,7 +69,7 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
 
     def test_profiles_in_prompt_sweep(self):
         for dataset, hops, steps, actions, context, ids, variant, prefix, bidi, rel_display in (
-            ("kinship", "n", 3, 100, 8192, ("QID", "Property"), "triplets.txt", None, None, "hybrid"),
+            ("kinship", "n", 3, 100, 8192, (None, None), "triplets.txt", None, None, "id"),
             ("mquake_single", "n", 4, 200, 32768, ("QID", "Property"), "triplets.txt", None, None, "hybrid"),
             ("mquake_multi", "n", 4, 200, 32768, ("QID", "Property"), "triplets.txt", None, None, "hybrid"),
             ("metaqa", "n", 3, 200, 32768, ("EID", "RID"), "triplets.txt", None, None, "hybrid"),
@@ -87,7 +87,8 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
                     "--context-window": context, "--entity-id-col": ids[0],
                     "--relation-id-col": ids[1], "--triplets-file": variant,
                     "--qa-file-prefix": prefix, "--bidirectional": bidi,
-                    "--relation-display": rel_display, "--entity-display": "hybrid",
+                    "--relation-display": rel_display,
+                    "--entity-display": "id" if dataset == "kinship" else "hybrid",
                     "--graph-source": "kg", "--split-label": "dev",
                     "--max-actions-policy": "first",
                     "--result-dir": "./results/navigation/prompt_sweep" +
@@ -235,6 +236,28 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
             "--result-dir": "./results/navigation/reduced",
         })
 
+    def test_independent_optional_title_map_columns(self):
+        template = ROOT / "configs" / "datasets" / "_template.json"
+        card = json.loads(template.read_text())
+        card_dir = self.root / "cards"
+        card_dir.mkdir()
+        for missing, present in (("entity_id_col", "relation_id_col"),
+                                 ("relation_id_col", "entity_id_col")):
+            with self.subTest(missing=missing):
+                card["name"] = "partially_encoded"
+                card["navigation"]["entity_id_col"] = "EID"
+                card["navigation"]["relation_id_col"] = "RID"
+                card["navigation"][missing] = None
+                (card_dir / "partially_encoded.json").write_text(json.dumps(card))
+                result, calls = self.invoke(
+                    SWEEP, ["--dataset", "partially_encoded"], DATASET_CONFIG_DIR=str(card_dir),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_profile(calls[0], {
+                    "--" + missing.replace("_", "-"): None,
+                    "--" + present.replace("_", "-"): card["navigation"][present],
+                })
+
     def test_invalid_card_does_not_launch_runner(self):
         template = ROOT / "configs" / "datasets" / "_template.json"
         card_dir = self.root / "cards"
@@ -277,6 +300,8 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
                 "--split-label": "dev", "--hops": "n", "--max-navigation-steps": 3,
                 "--max-actions": 100, "--context-window": 8192, "--graph-source": "kg",
                 "--triplets-file": "triplets.txt", "--bidirectional": None,
+                "--entity-id-col": None, "--relation-id-col": None,
+                "--entity-display": "id", "--relation-display": "id",
                 "--prompting-approach": "one-shot", "--n-shots": 1,
                 "--demo-history-mode": "full", "--demo-max-actions": 5,
                 "--structured-output": True, "--navigation-approach": "tuple",
