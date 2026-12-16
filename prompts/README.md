@@ -68,6 +68,31 @@ bash scripts/kgqa_navigation_prompt_sweep.sh \
     --structured-output --temperature 0 --seed 42 --timeout 15
 ```
 
+The sweep also accepts the batch launcher's environment-variable interface:
+
+```bash
+DATASETS=kinship MODEL_CONFIG=configs/models/qwen3.5.json \
+bash scripts/kgqa_navigation_prompt_sweep.sh
+```
+
+In this shorthand, the selected dataset card supplies the dataset arguments,
+and the experiment defaults to one-shot prompting with one full-history
+demonstration (maximum five demo actions), tuple navigation, full memory,
+structured output, seed 42, temperature 0, timeout 15 seconds, zero cooldown,
+and no parse retries. The split is always dev. The general family of 11
+prompts remains the default; set `KG_SCHEMA=auto` to choose per dataset.
+The Qwen3.5 profile must exist locally.
+
+`DATASETS="kinship mquake_single"` sweeps several datasets;
+`PROMPTING_MODES="zero-shot one-shot"` evaluates both modes separately.
+`DATASET_VARIANT` selects a graph variant, or use `DATASET_VARIANTS="filtered source"`
+for multiple PQ/PQL variants. Multiple variant sweeps append the card's
+result suffix to the result root, even when `RESULT_ROOT` is explicitly set.
+The shorthand also accepts `MAX_QUESTIONS`, `SHOW_NAVIGATION`, and `DEBUG`.
+Explicit runner arguments (such as `--dataset`, `--model-config`, and
+`--prompting-approach`) override the shorthand values. Both a dataset and
+model selection are required for shorthand, to avoid silent runner defaults.
+
 The sweep now sources the [shared dataset profiles](../docs/datasets.md).
 The full command above still works; explicit runner arguments take precedence.
 For known datasets, omitted dataset flags are filled from the profile. For

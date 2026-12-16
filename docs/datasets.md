@@ -124,5 +124,7 @@ Source/Filtered, seeds, and annotations use distinct subdirectories. Set
 `RESULT_ROOT` to change the base directory.
 
 The direct Python runner remains available for arbitrary overrides outside
-these presets. See [prompt sweep documentation](../prompts/README.md) for
-development evaluations with these profiles.
+these presets. The development prompt sweep also accepts `DATASETS`,
+`MODEL_CONFIG`, `PROMPTING_MODES`, and variant selection using the same
+cards, with one-shot structured evaluation as its shorthand default.
+See [prompt sweep documentation](../prompts/README.md) for examples.

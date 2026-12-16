@@ -265,6 +265,78 @@ class NavigationDatasetDefaultsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(calls, [])
 
+    def test_exact_shorthand_command_uses_kinship_and_qwen_profile(self):
+        result, calls = self.invoke(
+            SWEEP, DATASETS="kinship", MODEL_CONFIG="configs/models/qwen3.5.json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 11)
+        for args in calls:
+            self.assert_profile(args, {
+                "--dataset": "kinship", "--model-config": "configs/models/qwen3.5.json",
+                "--split-label": "dev", "--hops": "n", "--max-navigation-steps": 3,
+                "--max-actions": 100, "--context-window": 8192, "--graph-source": "kg",
+                "--triplets-file": "triplets.txt", "--bidirectional": None,
+                "--prompting-approach": "one-shot", "--n-shots": 1,
+                "--demo-history-mode": "full", "--demo-max-actions": 5,
+                "--structured-output": True, "--navigation-approach": "tuple",
+                "--memory-approach": "full", "--temperature": 0, "--seed": 42,
+                "--timeout": 15, "--timeout-cooldown": 0, "--max-parse-retries": 0,
+                "--result-dir": "./results/navigation/prompt_sweep",
+            })
+
+    def test_shorthand_explicit_flags_win(self):
+        result, calls = self.invoke(
+            SWEEP, ["--dataset=pql", "--model-config", "chosen.json",
+                    "--prompting-approach=zero-shot", "--max-actions", "77", "--timeout=25"],
+            DATASETS="kinship", MODEL_CONFIG="other.json", PROMPTING_MODES="one-shot",
+            MAX_QUESTIONS="5", SHOW_NAVIGATION="true", DEBUG="true", KG_SCHEMA="auto",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 14)
+        self.assert_profile(calls[0], {
+            "--dataset": "pql", "--model-config": "chosen.json",
+            "--prompting-approach": "zero-shot", "--n-shots": 0,
+            "--max-actions": 77, "--timeout": 25, "--max-questions": 5,
+            "--show-navigation": True, "--debug": True,
+            "--triplets-file": "filtered_triplets.txt", "--qa-file-prefix": "filtered",
+        })
+
+    def test_shorthand_multiple_datasets_and_modes(self):
+        result, calls = self.invoke(
+            SWEEP, DATASETS="kinship mquake_single", MODEL_CONFIG="local.json",
+            PROMPTING_MODES="zero-shot one-shot", KG_SCHEMA="auto",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 50)
+        self.assertEqual([self.value(args, "--dataset") for args in calls],
+                         ["kinship"] * 22 + ["mquake_single"] * 28)
+        self.assertEqual([self.value(args, "--n-shots") for args in calls],
+                         ["0"] * 11 + ["1"] * 11 + ["0"] * 14 + ["1"] * 14)
+
+    def test_shorthand_variant_matrix_is_separated(self):
+        result, calls = self.invoke(
+            SWEEP, DATASETS="pq", MODEL_CONFIG="local.json",
+            DATASET_VARIANTS="filtered source", RESULT_ROOT="./custom/",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 22)
+        self.assertEqual([self.value(args, "--qa-file-prefix") for args in calls],
+                         ["filtered"] * 11 + ["source"] * 11)
+        self.assertEqual([self.value(args, "--result-dir") for args in calls],
+                         ["./custom/filtered"] * 11 + ["./custom/source"] * 11)
+
+    def test_invalid_shorthand_never_falls_back_to_python_defaults(self):
+        for env in (
+            {}, {"DATASETS": "kinship"}, {"MODEL_CONFIG": "local.json"},
+            {"DATASETS": "unknown", "MODEL_CONFIG": "local.json"},
+            {"DATASETS": "kinship", "MODEL_CONFIG": "local.json", "PROMPTING_MODES": "invalid"},
+        ):
+            with self.subTest(env=env):
+                result, calls = self.invoke(SWEEP, **env)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(calls, [])
+
     def test_custom_dataset_passthrough(self):
         result, calls = self.invoke(SWEEP, ["--dataset", "outside", "--max-actions", "123"])
         self.assertEqual(result.returncode, 0, result.stderr)

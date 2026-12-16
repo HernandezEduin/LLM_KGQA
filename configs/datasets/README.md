@@ -34,9 +34,15 @@ Python runner's CLI defaults are unchanged.
    bash scripts/kgqa_navigation_runs.sh
    ```
 
-   Or supply `--dataset my_dataset` to
-   `scripts/kgqa_navigation_prompt_sweep.sh` together with the desired model
-   and prompting arguments. No registry or shell-code change is needed.
+   Or run a development prompt sweep:
+
+   ```bash
+   DATASETS=my_dataset MODEL_CONFIG=configs/models/qwen3.json \
+   bash scripts/kgqa_navigation_prompt_sweep.sh
+   ```
+
+   The shorthand defaults to one-shot structured evaluation; explicit runner
+   flags remain supported. No registry or shell-code change is needed.
 
 ## Card fields
 
