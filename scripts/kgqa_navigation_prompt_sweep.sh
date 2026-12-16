@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Run from the repository root. The full runner CLI remains supported.
-# DATASETS/MODEL_CONFIG enable the controlled-experiment shorthand.
+# DATASETS/MODEL_CONFIG/MODEL_CONFIGS enable the controlled-experiment shorthand.
 # The sweep owns --split-label, --prompt-dir and --result-dir.
 source "$(dirname "${BASH_SOURCE[0]}")/lib/navigation_defaults.sh"
 python_bin="${PYTHON_BIN:-python}"
@@ -33,6 +33,9 @@ run_sweep() {
         08_answer_type
         09_schema_aware
         10_recovery_aware
+        17_concise_stop_first
+        18_concise_schema
+        19_concise_recovery
     )
 
     # Reuse card defaults; custom datasets still accept the full runner command.
@@ -70,6 +73,28 @@ run_sweep() {
             return 2
             ;;
     esac
+
+    # Optionally evaluate only selected candidates within the active family.
+    if [[ -n "${PROMPT_STYLES:-}" ]]; then
+        local available_style found
+        local -a requested_styles=()
+        read -r -a requested_styles <<< "$PROMPT_STYLES"
+        if (( ${#requested_styles[@]} == 0 )); then
+            echo "PROMPT_STYLES must contain at least one style." >&2
+            return 2
+        fi
+        for style in "${requested_styles[@]}"; do
+            found=false
+            for available_style in "${styles[@]}"; do
+                if [[ "$style" == "$available_style" ]]; then found=true; break; fi
+            done
+            if [[ "$found" == false ]]; then
+                echo "Unknown prompt style for KG_SCHEMA=$kg_schema: $style" >&2
+                return 2
+            fi
+        done
+        styles=("${requested_styles[@]}")
+    fi
 
     for style in "${styles[@]}"; do
         prompt_dir="./prompts"
@@ -127,14 +152,39 @@ run_controlled_sweep() {
     run_sweep "$variant" "$force_variant_suffix" "${args[@]}"
 }
 
-# Preserve the existing explicit runner-argument interface. In shorthand mode,
-# require both dataset and model selection instead of silently using Python's defaults.
-if [[ -z "${DATASETS:-}${MODEL_CONFIG:-}${PROMPTING_MODES:-}${DATASET_VARIANTS:-}" ]]; then
+# Default model matrix for development prompt selection. Explicit CLI takes
+# precedence over MODEL_CONFIG (one model), then MODEL_CONFIGS (space-separated).
+model_configs=(
+    "configs/models/qwen3.5.json"
+    "configs/models/gemma4.json"
+    "configs/models/ministral-3-instruct-q4.json"
+)
+if navigation_has_option --model-config "$@"; then
+    model_configs=("$(navigation_option_value --model-config "$@")")
+elif [[ -n "${MODEL_CONFIG:-}" ]]; then
+    model_configs=("$MODEL_CONFIG")
+elif [[ -n "${MODEL_CONFIGS:-}" ]]; then
+    read -r -a model_configs <<< "$MODEL_CONFIGS"
+fi
+if (( ${#model_configs[@]} == 0 )) || [[ -z "${model_configs[0]}" ]]; then
+    echo "Select a non-empty model configuration." >&2
+    exit 2
+fi
+
+# Preserve the explicit runner-argument interface and its settings. If no
+# model is specified, run the same command for each default model profile.
+if [[ -z "${DATASETS:-}${MODEL_CONFIG:-}${MODEL_CONFIGS:-}${PROMPTING_MODES:-}${DATASET_VARIANTS:-}" ]]; then
     if (( $# == 0 )); then
-        echo "Select a dataset and model: DATASETS=kinship MODEL_CONFIG=configs/models/qwen3.json bash $0" >&2
+        echo "Select a dataset: DATASETS=kinship bash $0 (or pass --dataset)." >&2
         exit 2
     fi
-    run_sweep "${DATASET_VARIANT:-}" false "$@"
+    for model in "${model_configs[@]}"; do
+        if navigation_has_option --model-config "$@"; then
+            run_sweep "${DATASET_VARIANT:-}" false "$@"
+        else
+            run_sweep "${DATASET_VARIANT:-}" false "$@" --model-config "$model"
+        fi
+    done
     exit
 fi
 
@@ -146,15 +196,6 @@ else
 fi
 if (( ${#datasets[@]} == 0 )) || [[ -z "${datasets[0]}" ]]; then
     echo "Set DATASETS or pass --dataset for the prompt sweep." >&2
-    exit 2
-fi
-if navigation_has_option --model-config "$@"; then
-    model="$(navigation_option_value --model-config "$@")"
-else
-    model="${MODEL_CONFIG:-}"
-fi
-if [[ -z "$model" ]]; then
-    echo "Set MODEL_CONFIG or pass --model-config for the prompt sweep." >&2
     exit 2
 fi
 
@@ -195,7 +236,9 @@ done
 for dataset in "${datasets[@]}"; do
     for variant in "${variants[@]}"; do
         for prompting in "${prompting_modes[@]}"; do
-            run_controlled_sweep "$dataset" "$model" "$prompting" "$variant" "$force_variant_suffix" "$@"
+            for model in "${model_configs[@]}"; do
+                run_controlled_sweep "$dataset" "$model" "$prompting" "$variant" "$force_variant_suffix" "$@"
+            done
         done
     done
 done

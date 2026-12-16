@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Stop immediately if the current entity answers the whole question. Otherwise select a relation that advances an unresolved relationship. Use visible history to avoid unproductive repetition; allow a return from a wrong branch when needed to recover.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If the current entity fully answers the question, use relation: null and stop: true. If you select a relation, use stop: false; the controller will ask for a destination.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

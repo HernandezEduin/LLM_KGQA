@@ -13,7 +13,7 @@ part of the result filename.
 
 ## Development prompt candidates
 
-The original templates in this directory are the unchanged baseline. Ten schema-independent
+The original templates in this directory are the unchanged baseline. Thirteen schema-independent
 alternatives are provided in `variants/`. Each changes instruction wording
 only: the state/action layout, placeholder interface, response JSON examples,
 demonstration rendering, and controller semantics are held fixed.
@@ -31,8 +31,11 @@ demonstration rendering, and controller semantics are held fixed.
 | `variants/08_answer_type` | Answer type: Infer the kind of entity or value requested by the question, such as a person, place, organization, object, event or other value, without imposing a fixed set of types. Use this as a guide rather than proof. Prefer a move that advances toward the requested answer while resolving the remaining relationships; stop only when both the requested role and the full question are satisfied. |
 | `variants/09_schema_aware` | Schema-aware: Treat labels and identifiers according to their role, not their spelling. A Wikidata Q/P identifier, Freebase MID or dotted predicate, or a dataset-specific identifier may denote an entity or relation. Use readable titles and meaningful predicate segments when present; opaque IDs alone do not establish meaning. Intermediate connector or compound-value nodes may be necessary steps and are not automatically the requested answer. Do not assume one particular KG schema. |
 | `variants/10_recovery_aware` | Recovery-aware: Use the current entity and any visible history to assess progress. Prefer actions that resolve a remaining part of the question instead of repeating an unproductive move. Revisiting an entity can be useful to recover from a wrong branch, so do not forbid it categorically. If the current entity or a selected destination answers the whole question, stop rather than exploring further. |
+| `variants/17_concise_stop_first` | Concise + stop-first: mandatory current-entity and destination answer checks before further exploration. |
+| `variants/18_concise_schema` | Concise + schema-aware: semantic relation selection using labels or structured predicates without assuming a particular KG. |
+| `variants/19_concise_recovery` | Concise + recovery-aware + stop-first: recover from wrong branches without continuing beyond a supported answer. |
 
-The ten general styles are intended for Freebase, Wikidata, and other KGs. They do not
+The thirteen general styles are intended for Freebase, Wikidata, and other KGs. They do not
 require a particular ID scheme or inject dataset names, gold paths, answers,
 or hop counts. The schema-aware candidate explicitly addresses mixed identifier
 and relation-label conventions. The direction-aware candidate distinguishes
@@ -71,7 +74,7 @@ bash scripts/kgqa_navigation_prompt_sweep.sh \
 The sweep also accepts the batch launcher's environment-variable interface:
 
 ```bash
-DATASETS=kinship MODEL_CONFIG=configs/models/qwen3.5.json \
+DATASETS=kinship \
 bash scripts/kgqa_navigation_prompt_sweep.sh
 ```
 
@@ -79,9 +82,9 @@ In this shorthand, the selected dataset card supplies the dataset arguments,
 and the experiment defaults to one-shot prompting with one full-history
 demonstration (maximum five demo actions), tuple navigation, full memory,
 structured output, seed 42, temperature 0, timeout 15 seconds, zero cooldown,
-and no parse retries. The split is always dev. The general family of 11
+and no parse retries. The split is always dev. The general family of 14
 prompts remains the default; set `KG_SCHEMA=auto` to choose per dataset.
-The Qwen3.5 profile must exist locally.
+The default model matrix is Qwen3.5, Gemma-4, and Ministral-3 Instruct Q4. The corresponding local model profiles must exist. Use `MODEL_CONFIG` for a single model, `MODEL_CONFIGS` for a space-separated custom matrix, or an explicit `--model-config` (highest priority).
 
 `DATASETS="kinship mquake_single"` sweeps several datasets;
 `PROMPTING_MODES="zero-shot one-shot"` evaluates both modes separately.
@@ -90,8 +93,7 @@ for multiple PQ/PQL variants. Multiple variant sweeps append the card's
 result suffix to the result root, even when `RESULT_ROOT` is explicitly set.
 The shorthand also accepts `MAX_QUESTIONS`, `SHOW_NAVIGATION`, and `DEBUG`.
 Explicit runner arguments (such as `--dataset`, `--model-config`, and
-`--prompting-approach`) override the shorthand values. Both a dataset and
-model selection are required for shorthand, to avoid silent runner defaults.
+`--prompting-approach`) override the shorthand values. A dataset selection is required for shorthand; models default to the explicit three-profile matrix.
 Each prompt run prints a resolved configuration summary before inference,
 including the actual prompt directory, model, and dataset settings.
 
@@ -134,14 +136,12 @@ PromptFingerprint, accuracy, path fidelity, navigation behavior and token metric
 Use `--include-partial` for pilots and `--include-annotation` for
 annotation-only diagnostics. Prefer terminal accuracy on a fixed development
 set as the primary selection criterion; use RTED/PED and navigation behavior metrics
-as secondary diagnostics, comparing token cost as well. Do not mix graph
-variants, models, splits or prompting regimes when ranking candidates.
+as secondary diagnostics, comparing token cost as well. Compare candidate styles within each fixed model and graph/prompting configuration. To select a shared dataset-level prompt, average the same metric across a fixed, equally weighted model matrix; do not pool different graph variants, splits or prompting regimes.
 
 ## KG-specific development candidates
 
 Six additional styles are available (three per schema). Use the matching
-family when the dataset's KG provenance is known. The baseline and all ten
-general styles remain unchanged. The specialized styles use the same
+family when the dataset's KG provenance is known. The baseline and all general styles remain available. The specialized styles use the same
 controller interface, JSON examples and state layout.
 
 | Style | Intended KG | Hypothesis |
@@ -173,11 +173,11 @@ Set the environment variable `KG_SCHEMA` before invoking
 
 | KG_SCHEMA | Candidates |
 | --- | --- |
-| `general` (default) | 11: baseline + ten general |
-| `freebase` | 14: general set + three Freebase |
-| `wikidata` | 14: general set + three Wikidata |
-| `all` | 17: all candidates |
-| `auto` | Selected profile schema (11 general or 14 schema-specific candidates) |
+| `general` (default) | 14: baseline + thirteen general |
+| `freebase` | 17: general set + three Freebase |
+| `wikidata` | 17: general set + three Wikidata |
+| `all` | 20: all candidates |
+| `auto` | Selected profile schema (14 general or 17 schema-specific candidates) |
 
 For example, prefix the CWQ command above with `KG_SCHEMA=freebase` and
 the MQuAKE-ST command with `KG_SCHEMA=wikidata`. Alternatively, opt in to
@@ -186,3 +186,14 @@ without it, the general family remains the default. All evaluations still use
 the dev split. Use the same evaluation settings for general and specialized
 candidates. To run one specialized prompt independently, pass its directory
 to the runner, e.g. `--prompt-dir ./prompts/variants/12_freebase_cvt`.
+
+
+To evaluate only the new development candidates with the default model matrix:
+
+```bash
+DATASETS=kinship \
+PROMPT_STYLES="17_concise_stop_first 18_concise_schema 19_concise_recovery" \
+bash scripts/kgqa_navigation_prompt_sweep.sh
+```
+
+`PROMPT_STYLES` optionally selects a space-separated subset of styles in the active `KG_SCHEMA` family. These three follow-up candidates are inspired by the Kinship dev sweep; they are not yet evaluated. Keep the test split untouched until a prompt has been selected.
