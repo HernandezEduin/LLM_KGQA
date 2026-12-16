@@ -53,7 +53,11 @@ class NavigationPromptSweepTests(unittest.TestCase):
         )
         self.python.chmod(0o755)
         self.env = os.environ.copy()
-        for key in ("KG_SCHEMA", "RESULT_ROOT", "PYTHON_BIN"):
+        for key in (
+            "KG_SCHEMA", "RESULT_ROOT", "PYTHON_BIN", "DATASET_VARIANT",
+            "QA_FILE_PREFIX", "BIDIRECTIONAL", "ENTITY_DISPLAY",
+            "RELATION_DISPLAY", "MAX_ACTIONS_POLICY",
+        ):
             self.env.pop(key, None)
         self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
         self.env["SWEEP_CALL_LOG"] = str(self.log)

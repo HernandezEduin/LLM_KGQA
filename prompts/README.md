@@ -68,12 +68,31 @@ bash scripts/kgqa_navigation_prompt_sweep.sh \
     --structured-output --temperature 0 --seed 42 --timeout 15
 ```
 
-If necessary, supply `--qa-file-prefix cwq`. Use a different RESULT_ROOT
-for each graph variant or other experimental configuration not uniquely
-represented in runner filenames. For PQ/PQL, pass the appropriate triplet
-filename, QA prefix, and EID/RID columns; for Wikidata-based datasets use
-the appropriate QID/Property columns. For unencoded KGs, missing title maps
-are supported. Set directionality and step limits according to the dataset.
+The sweep now sources the [shared dataset profiles](../docs/datasets.md).
+The full command above still works; explicit runner arguments take precedence.
+For known datasets, omitted dataset flags are filled from the profile. For
+example, the same CWQ one-shot sweep can be written as:
+
+```bash
+KG_SCHEMA=auto RESULT_ROOT=./results/navigation/prompt_sweep/cwq_original \
+bash scripts/kgqa_navigation_prompt_sweep.sh \
+    --dataset cwq_composition --model-config configs/models/qwen3.5.json \
+    --navigation-approach tuple --memory-approach full \
+    --prompting-approach one-shot --n-shots 1 \
+    --demo-history-mode full --demo-max-actions 5 \
+    --structured-output --temperature 0 --seed 42 --timeout 15 \
+    --max-parse-retries 0
+```
+
+The Qwen3.5 example assumes an existing local model profile. If necessary,
+supply `--qa-file-prefix cwq` or `QA_FILE_PREFIX=cwq`. For PQ/PQL, the
+default uses the Filtered graph and QA. Select Source with
+`DATASET_VARIANT=source`; use `DATASET_VARIANT=seeds` or
+`DATASET_VARIANT=annotations` for CWQ variants. With no explicit
+`RESULT_ROOT`, variant runs use distinct variant subdirectories. Set an
+explicit `RESULT_ROOT` for experiments differing in other settings not
+uniquely represented in runner filenames. Custom datasets retain the full
+runner-command interface.
 Run zero-shot separately if desired. A small pilot can use
 `--max-questions 5`; do not select the final prompt on that pilot alone.
 
@@ -84,10 +103,10 @@ python analysis/compile_navigation_results.py \
 ```
 
 The CSV includes PromptStyle (the default directory is named prompts),
-PromptFingerprint, accuracy, path fidelity, stopping and token metrics.
+PromptFingerprint, accuracy, path fidelity, navigation behavior and token metrics.
 Use `--include-partial` for pilots and `--include-annotation` for
 annotation-only diagnostics. Prefer terminal accuracy on a fixed development
-set as the primary selection criterion; use RTED/PED and stopping metrics
+set as the primary selection criterion; use RTED/PED and navigation behavior metrics
 as secondary diagnostics, comparing token cost as well. Do not mix graph
 variants, models, splits or prompting regimes when ranking candidates.
 
@@ -131,10 +150,12 @@ Set the environment variable `KG_SCHEMA` before invoking
 | `freebase` | 14: general set + three Freebase |
 | `wikidata` | 14: general set + three Wikidata |
 | `all` | 17: all candidates |
+| `auto` | Selected profile schema (11 general or 14 schema-specific candidates) |
 
 For example, prefix the CWQ command above with `KG_SCHEMA=freebase` and
-the MQuAKE-ST command with `KG_SCHEMA=wikidata`. The script deliberately
-does not infer provenance from a dataset name. All evaluations still use
+the MQuAKE-ST command with `KG_SCHEMA=wikidata`. Alternatively, opt in to
+`KG_SCHEMA=auto` to use the schema explicitly stored in the dataset profile;
+without it, the general family remains the default. All evaluations still use
 the dev split. Use the same evaluation settings for general and specialized
 candidates. To run one specialized prompt independently, pass its directory
 to the runner, e.g. `--prompt-dir ./prompts/variants/12_freebase_cvt`.

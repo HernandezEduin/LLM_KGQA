@@ -83,10 +83,11 @@
 - [x] Decide whether navigation parsing should accept JSON responses with `action` and `stop` plus extra fields, or continue requiring the exact schema.
 - [ ] Add support notes or adapters for additional KGQA datasets such as MetaQA and PathQuestion.
     - [x] Add PQ/PQL experiment scripts for Source and Filtered KG/QA variants.
+    - [x] Centralize dataset-specific navigation defaults and reuse them in batch runners and prompt sweeps; select Filtered by default for PQ/PQL, with explicit Source overrides.
     - [x] Add CWQ-style QA column compatibility (`Path`/`Paths`, `Rel-Key`, and `Direction`) for canonical bidirectional navigation.
     - [ ] Document dataset-specific setup, required columns, graph variants, and evaluation commands for PQ/PQL, CWQ-Composition, and MetaQA; verify end-to-end compatibility.
 - [x] Support datasets with optional entity/relation title mappings.
 - [x] Split shared LLM client logic from subgraph and navigation task clients.
 - [ ] Add preflight checks for annotated path continuity, direction alignment, source/answer consistency, and reference-triplet membership in the selected KG before long experiments.
 - [ ] Ensure result paths and metadata uniquely distinguish KG triplet files and QA prefixes (including Source/Filtered variants), explicit question subsets, and other experiment settings that can currently share filenames.
-- [ ] Add a reproducible CWQ-Composition experiment script with dataset-specific directionality, title-map columns, graph source, split, and prompt settings.
+- [x] Add a reproducible CWQ-Composition experiment script with dataset-specific directionality, title-map columns, graph source, split, and prompt settings.

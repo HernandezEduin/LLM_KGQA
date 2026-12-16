@@ -19,13 +19,15 @@ The script evaluates:
 - both zero-shot and one-shot prompting;
 - seed 42 and temperature 0.
 
-Dataset-specific limits encoded by the script are:
+Dataset-specific limits are supplied by the shared [navigation dataset profiles](../scripts/lib/navigation_defaults.sh):
 
 | Dataset | Max navigation steps | Max actions | Context window |
 | --- | ---: | ---: | ---: |
 | Kinship | 3 | 100 | 8K |
 | MQuAKE-ST Single | 4 | 200 | 32K |
 | MQuAKE-ST Multi | 4 | 200 | 32K |
+
+The batch launcher preserves the paper model list and uses the shared profiles described in [Datasets](datasets.md). For local experiments, override the model with `MODEL_CONFIG`.
 
 The script selects explicit model profiles under `configs/models/`; each profile records the model variant and capability metadata used in the experiment.
 

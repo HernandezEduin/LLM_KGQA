@@ -2,8 +2,10 @@
 set -euo pipefail
 
 # Run from the repository root. Each invocation is one controlled experiment.
-# Supply dataset-specific runner arguments after the script name.
+# Known datasets use shared defaults; explicit runner arguments take precedence.
+# The sweep owns no model or prompting settings.
 # The sweep owns --split-label, --prompt-dir and --result-dir.
+source "$(dirname "${BASH_SOURCE[0]}")/lib/navigation_defaults.sh"
 result_root="${RESULT_ROOT:-./results/navigation/prompt_sweep}"
 python_bin="${PYTHON_BIN:-python}"
 for arg in "$@"; do
@@ -14,6 +16,25 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Reuse profile defaults for supported datasets; custom datasets still accept
+# the legacy full runner command without modification.
+runner_args=("$@")
+kg_schema="${KG_SCHEMA:-general}"
+if navigation_has_option --dataset "$@"; then
+    dataset=$(navigation_option_value --dataset "$@")
+    if navigation_has_dataset "$dataset"; then
+        navigation_apply_defaults "$dataset" "${DATASET_VARIANT:-}" "$@"
+        runner_args=("${NAV_RUNNER_ARGS[@]}")
+        if [[ -z "${RESULT_ROOT:-}" && -n "$NAV_RESULT_SUFFIX" ]]; then
+            result_root="${result_root%/}/$NAV_RESULT_SUFFIX"
+        fi
+        if [[ "$kg_schema" == auto ]]; then kg_schema="$NAV_KG_SCHEMA"; fi
+    elif [[ -n "${DATASET_VARIANT:-}" ]]; then
+        echo "DATASET_VARIANT is supported only for configured datasets." >&2
+        exit 2
+    fi
+fi
 
 styles=(
     default
@@ -29,9 +50,9 @@ styles=(
     10_recovery_aware
 )
 
-# Explicit schema selection avoids inferring provenance from dataset names.
+# General remains the default; KG_SCHEMA=auto opts into the configured provenance.
 # general: original + ten general candidates; schema families add three each.
-case "${KG_SCHEMA:-general}" in
+case "$kg_schema" in
     general) ;;
     freebase)
         styles+=(11_freebase_predicates 12_freebase_cvt 13_freebase_inverse_composition)
@@ -44,7 +65,7 @@ case "${KG_SCHEMA:-general}" in
                  14_wikidata_properties 15_wikidata_semantic_vs_metadata 16_wikidata_statement_context)
         ;;
     *)
-        echo "Unknown KG_SCHEMA: ${KG_SCHEMA}. Use general, freebase, wikidata, or all." >&2
+        echo "Unknown KG_SCHEMA: $kg_schema. Use general, freebase, wikidata, all, or auto for configured datasets." >&2
         exit 2
         ;;
 esac
@@ -56,7 +77,7 @@ for style in "${styles[@]}"; do
     fi
     printf '\n=== Development prompt style: %s ===\n' "$style"
     "$python_bin" ./kgqa_navigation.py \
-        "$@" \
+        "${runner_args[@]}" \
         --split-label dev \
         --prompt-dir "$prompt_dir" \
         --result-dir "$result_root"
