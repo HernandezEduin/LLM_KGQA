@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Resolve the question as a composition of Freebase predicate roles, beginning at the source entity. A predicate's canonical subject and object determine its meaning; the required navigation can run in the opposite direction when the available action permits it. For example, finding the person associated with a listed birthplace reverses the usual person-to-birthplace assertion. Use the displayed actual destination for backward actions and never manufacture an inverse predicate. Track the unresolved role across intermediate nodes, including mediators if present. Prefer semantic progress over superficial matching of the destination's label. Stop as soon as the whole question is supported.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+Use stop: true only when the terminal entity answers the full question. If the current entity answers it, you may stop with action: null. Otherwise choose a legal action and use stop: false unless its destination is the answer.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

@@ -6,11 +6,13 @@ from collections import Counter
 from numbers import Number
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Set, Tuple
 
+from utils.graph_utils import action_destination
 from utils.kgqa_types import (
     AggregateMetricScores,
     EntityId,
     MetricScores,
     MetricValue,
+    OutgoingIndex,
     Path,
     PathList,
     RelationChain,
@@ -178,16 +180,64 @@ def relation_sequence(path: Iterable[Sequence[Any]]) -> RelationChain:
     return [edge[1] for edge in _normalize_path(path)]
 
 
+def relation_destination_sequence(
+    path: Iterable[Sequence[Any]],
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    directions: Sequence[str] | None = None,
+) -> List[Tuple[RelationId, EntityId]] | None:
+    """Project a contiguous canonical path into (relation, actual destination) pairs.
+
+    For bidirectional reference paths, explicit directions take precedence over
+    inference. In their absence, replay from the source. Directed legacy callers
+    without a source can infer it from the first head.
+    """
+    edges = _normalize_path(path)
+    if not bidirectional:
+        directions = None
+    if directions is not None and (
+        isinstance(directions, str) or len(directions) != len(edges)
+        or any(direction not in {"->", "<-"} for direction in directions)
+    ):
+        return None
+    if not edges:
+        return []
+    if start_entity is None:
+        if bidirectional and directions is None:
+            return None
+        start_entity = edges[0][2] if directions and directions[0] == "<-" else edges[0][0]
+    current = start_entity
+    pairs = []
+    for i, edge in enumerate(edges):
+        h, r, t = edge
+        if directions is not None:
+            source, destination = (h, t) if directions[i] == "->" else (t, h)
+            if current != source:
+                return None
+        else:
+            try:
+                destination = action_destination(current, edge, bidirectional)
+            except ValueError:
+                return None
+        pairs.append((r, destination))
+        current = destination
+    return pairs
+
+
 def score_path_fidelity(
     predicted_path: Iterable[Sequence[Any]],
     reference_path: Iterable[Sequence[Any]] | None = None,
     reference_relation_chain: Sequence[RelationId] | None = None,
     control_relations: Set[RelationId] | None = None,
+    *,
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    reference_directions: Sequence[str] | None = None,
 ) -> MetricScores:
     """
-    Score one directed trajectory against a reference path or relation chain.
+    Score one trajectory against a reference path or relation chain.
 
-    Public benchmark keys are PED, RED, F1_SG, and F1_REL. Additional exact,
+    Public benchmark keys are PED, RTED, RED, F1_SG, and F1_REL. Additional exact,
     prefix, and multiset-triplet diagnostics are retained for compatibility.
 
     Args:
@@ -199,10 +249,12 @@ def score_path_fidelity(
     Returns:
         MetricScores: Path-fidelity metric names mapped to scores or None.
     """
-    predicted = remove_control_edges(predicted_path, control_relations)
+    raw_predicted = _normalize_path(predicted_path)
+    raw_reference = _normalize_path(reference_path)
+    predicted = remove_control_edges(raw_predicted, control_relations)
     reference = (
-        remove_control_edges(reference_path, control_relations)
-        if reference_path is not None
+        remove_control_edges(raw_reference, control_relations)
+        if raw_reference is not None
         else None
     )
     predicted_relations = relation_sequence(predicted)
@@ -232,6 +284,7 @@ def score_path_fidelity(
 
     result: MetricScores = {
         "PED": None,
+        "RTED": None,
         "RED": red,
         "F1_SG": None,
         "F1_REL": f1_rel,
@@ -262,6 +315,26 @@ def score_path_fidelity(
         return result
 
     result["PED"] = float(levenshtein_edit_distance(predicted, reference))
+
+    # Replay before filtering control relations so that directions stay aligned
+    # with the original path. Both paths must share the question's source.
+    source = start_entity
+    if source is None and raw_reference:
+        if not bidirectional:
+            source = raw_reference[0][0]
+        elif reference_directions and reference_directions[0] in {"->", "<-"}:
+            source = raw_reference[0][2 if reference_directions[0] == "<-" else 0]
+    if source is not None or (not raw_predicted and not raw_reference):
+        predicted_pairs = relation_destination_sequence(raw_predicted, source, bidirectional)
+        reference_pairs = relation_destination_sequence(
+            raw_reference, source, bidirectional, reference_directions,
+        )
+        if predicted_pairs is not None and reference_pairs is not None:
+            controls = DEFAULT_CONTROL_RELATIONS if control_relations is None else control_relations
+            result["RTED"] = float(levenshtein_edit_distance(
+                [pair for pair in predicted_pairs if pair[0] not in controls],
+                [pair for pair in reference_pairs if pair[0] not in controls],
+            ))
     result["F1_SG"] = precision_recall_f1(set(predicted), set(reference))[2]
     result["path_exact_match"] = float(predicted == reference)
 
@@ -286,6 +359,10 @@ def score_path_fidelity_against_references(
     reference_paths: PathList | None = None,
     reference_relation_chain: Sequence[RelationId] | None = None,
     control_relations: Set[RelationId] | None = None,
+    *,
+    start_entity: EntityId | None = None,
+    bidirectional: bool = False,
+    reference_directions: Sequence[str] | None = None,
 ) -> MetricScores:
     """
     Score one prediction against multiple references using oracle aggregation rules.
@@ -299,6 +376,7 @@ def score_path_fidelity_against_references(
     Returns:
         MetricScores: Combined path-fidelity scores using min PED and max F1_SG over references.
     """
+    predicted_path = list(predicted_path)
     if not reference_paths:
         return score_path_fidelity(
             predicted_path,
@@ -311,6 +389,9 @@ def score_path_fidelity_against_references(
             predicted_path,
             reference_path=reference,
             control_relations=control_relations,
+            start_entity=start_entity,
+            bidirectional=bidirectional,
+            reference_directions=reference_directions,
         )
         for reference in reference_paths
     ]
@@ -323,27 +404,26 @@ def score_path_fidelity_against_references(
             score["triplet_prefix_recall"],
         ),
     )
-    relation_reference = reference_relation_chain
-    if relation_reference is None:
-        relation_reference = relation_sequence(
-            remove_control_edges(reference_paths[0], control_relations)
-        )
-    relation_scores = score_path_fidelity(
-        predicted_path,
-        reference_relation_chain=relation_reference,
-        control_relations=control_relations,
-    )
+    relation_scores = list(per_reference)
+    if reference_relation_chain is not None:
+        relation_scores.append(score_path_fidelity(
+            predicted_path,
+            reference_relation_chain=reference_relation_chain,
+            control_relations=control_relations,
+        ))
 
+    rted_values = [score["RTED"] for score in per_reference if score["RTED"] is not None]
     combined: MetricScores = dict(best_diagnostic)
     combined.update({
+        "RTED": min(rted_values) if rted_values else None,
         "PED": min(score["PED"] for score in per_reference if score["PED"] is not None),
-        "RED": relation_scores["RED"],
+        "RED": min(score["RED"] for score in relation_scores),
         "F1_SG": max(
             score["F1_SG"] for score in per_reference if score["F1_SG"] is not None
         ),
-        "F1_REL": relation_scores["F1_REL"],
-        "relation_chain_exact_match": relation_scores["relation_chain_exact_match"],
-        "relation_prefix_recall": relation_scores["relation_prefix_recall"],
+        "F1_REL": max(score["F1_REL"] for score in relation_scores),
+        "relation_chain_exact_match": max(score["relation_chain_exact_match"] for score in relation_scores),
+        "relation_prefix_recall": max(score["relation_prefix_recall"] for score in relation_scores),
     })
     return combined
 
@@ -381,6 +461,70 @@ def score_single_final_entity(
         MetricScores: Answer metrics for the single final entity.
     """
     return score_answer_set({final_entity}, valid_answers)
+
+
+NAVIGATION_BEHAVIOR_METRICS = (
+    "answer_within_path", "answer_passed", "answer_one_hop_away",
+    "remaining_gap", "premature_stop",
+)
+
+# Backward-compatible name for callers of the original stopping diagnostics.
+STOPPING_METRICS = NAVIGATION_BEHAVIOR_METRICS
+
+
+def score_navigation_behavior(
+    start_entity: EntityId,
+    predicted_path: Iterable[Sequence[Any]],
+    final_entity: EntityId | None,
+    valid_answers: Iterable[EntityId],
+    outgoing_index: OutgoingIndex,
+    termination_reason: str | None,
+    bidirectional: bool = False,
+) -> MetricScores:
+    """Replay canonical edges and measure navigation behavior against the episode graph.
+
+    One-hop reachability requires that no valid answer has been visited and
+    uses legal actions from the terminal entity before truncation. Premature
+    stop additionally requires an explicit model stop. Remaining gap records
+    episodes that neither visited an answer nor ended a legal hop from one.
+    """
+    answers = set(valid_answers)
+    unavailable: MetricScores = dict.fromkeys(NAVIGATION_BEHAVIOR_METRICS)
+    if not answers:
+        return unavailable
+    current = start_entity
+    visited = {current}
+    for edge in _normalize_path(predicted_path):
+        if edge not in outgoing_index.get(current, []):
+            return unavailable
+        try:
+            current = action_destination(current, edge, bidirectional)
+        except ValueError:
+            return unavailable
+        visited.add(current)
+
+    within = bool(visited & answers)
+    result = dict(unavailable)
+    result["answer_within_path"] = float(within)
+    if final_entity is None or final_entity != current:
+        return result
+
+    wrong = final_entity not in answers
+    one_hop = wrong and not within and any(
+        action_destination(final_entity, edge, bidirectional) in answers
+        for edge in outgoing_index.get(final_entity, [])
+    )
+    result["answer_passed"] = float(within and wrong)
+    result["answer_one_hop_away"] = float(one_hop)
+    result["remaining_gap"] = float(wrong and not within and not one_hop)
+    result["premature_stop"] = float(
+        termination_reason == "llm_stop" and one_hop
+    )
+    return result
+
+
+# Keep the original callable available to downstream users.
+score_stopping_behavior = score_navigation_behavior
 
 
 def mean_available(values: Iterable[MetricValue]) -> MetricValue:
@@ -441,11 +585,45 @@ def aggregate_single_prediction_metrics(
     return aggregate_sampled_trajectory_metrics([[score] for score in scores])
 
 
+PATH_FIDELITY_METRICS = ("PED", "RTED", "RED", "F1_SG", "F1_REL")
+
+
+def aggregate_path_fidelity_by_answer(
+    scores: Sequence[Mapping[str, MetricValue]],
+    correctness: Sequence[bool],
+    aggregate=None,
+) -> AggregateMetricScores:
+    """Add conditional means and support without changing overall path scores.
+
+    The optional aggregation callback allows family-macro computation over
+    the indices of each subset (see runner).
+    """
+    if len(scores) != len(correctness):
+        raise ValueError("Path scores and answer correctness must align.")
+    if aggregate is None:
+        aggregate = lambda subset, indices=None: aggregate_single_prediction_metrics(subset)
+    result = aggregate(scores)
+    if result is None:
+        result = {"count": len(scores)}
+    metric_names = set(PATH_FIDELITY_METRICS)
+    metric_names.update(key for score in scores for key in score)
+    for label, correct in (("answer_correct", True), ("answer_incorrect", False)):
+        indices = [i for i, value in enumerate(correctness) if bool(value) == correct]
+        subset = [scores[i] for i in indices]
+        stats = aggregate(subset, indices) if indices else {}
+        stats = stats or {}
+        result[f"count_{label}"] = len(indices)
+        for metric in sorted(metric_names):
+            result[f"{metric}_{label}"] = stats.get(metric)
+            result[f"{metric}_{label}_support"] = stats.get(f"{metric}_support", 0)
+    return result
+
+
 def aggregate_answer_metrics(
     scores: Sequence[Mapping[str, MetricValue]],
 ) -> AggregateMetricScores:
     """
-    Aggregate final-answer metrics over questions.
+    Aggregate final-answer and navigation-behavior metrics over questions.
 
     Args:
         scores (Sequence[Mapping[str, MetricValue]]): One answer metric record per question.
@@ -456,7 +634,7 @@ def aggregate_answer_metrics(
     hits1 = mean_available(score.get("Hits1") for score in scores)
     mrr = mean_available(score.get("MRR") for score in scores)
     correct = sum(float(score.get("Hits1") or 0.0) for score in scores)
-    return {
+    result: AggregateMetricScores = {
         "count": len(scores),
         "scored": len(scores),
         "correct": int(correct),
@@ -464,6 +642,13 @@ def aggregate_answer_metrics(
         "Hits1": hits1 or 0.0,
         "MRR": mrr,
     }
+    for metric in NAVIGATION_BEHAVIOR_METRICS:
+        if any(metric in score for score in scores):
+            values = [score.get(metric) for score in scores]
+            result[metric] = mean_available(values)
+            result[f"{metric}_support"] = sum(value is not None for value in values)
+            result[f"{metric}_count"] = sum(value == 1.0 for value in values)
+    return result
 
 
 def path_edge_counter(

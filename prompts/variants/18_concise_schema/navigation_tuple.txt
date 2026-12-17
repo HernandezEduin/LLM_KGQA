@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Resolve the question from the start entity outward, one required relationship at a time. Use readable titles and meaningful relation labels or predicate segments when available; opaque IDs alone do not establish meaning. A connector may be an intermediate step. Stop at the first entity that the evidence supports as the complete answer.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+If the current entity answers the whole question, return action: null and stop: true. Otherwise select a legal action; set stop: true exactly when its destination answers the whole question, and false when more reasoning is needed.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

@@ -23,6 +23,7 @@ from pathlib import Path
 
 PATH_METRICS = [
     "PED",
+    "RTED",
     "RED",
     "F1_SG",
     "F1_REL",
@@ -36,6 +37,11 @@ PATH_METRICS = [
 #     "predicted_path_length",
 #     "reference_path_length",
 # ]
+
+NAVIGATION_BEHAVIOR_METRICS = (
+    "answer_within_path", "answer_passed", "answer_one_hop_away",
+    "remaining_gap", "premature_stop",
+)
 
 EFFICIENCY_METRICS = [
     "actual_llm_calls",
@@ -82,11 +88,23 @@ def parse_args():
     )
 
     parser.add_argument(
+        "--split-label",
+        choices=["test", "dev", "validation"],
+        default="test",
+        help="Compile only this evaluation split (legacy results are test).",
+    )
+
+    parser.add_argument(
         "--include-partial",
         action="store_true",
         help="Include runs created with --max-questions.",
     )
 
+    parser.add_argument(
+        "--include-annotation",
+        action="store_true",
+        help="Include gold-annotation sanity checks (excluded by default).",
+    )
     return parser.parse_args()
 
 
@@ -119,6 +137,12 @@ def termination_value(section_stats, reason):
     return termination_reasons.get(reason, 0)
 
 
+def graph_source(config):
+    """Normalize legacy labels when compiling old and new experiment results."""
+    source = config.get("graph_source", "kg")
+    return {"full": "kg", "annotation": "annotations"}.get(source, source)
+
+
 def make_row(
     config,
     section_name,
@@ -148,6 +172,12 @@ def make_row(
             config.get("requested_prompting_approach"),
         ),
         "Format": output_format(config),
+        "GraphSource": graph_source(config),
+        "SplitLabel": config.get("split_label", "test"),
+        "EntityDisplay": config.get("entity_display", "legacy"),
+        "RelationDisplay": config.get("relation_display", "legacy"),
+        "PromptStyle": Path(config["prompt_dir"]).name if config.get("prompt_dir") else "legacy",
+        "PromptFingerprint": config.get("prompt_fingerprint", "legacy"),
         "Hop": section_name,
         "N": section_stats.get("running_count"),
         "Correct": answer_stats.get(
@@ -160,6 +190,17 @@ def make_row(
     # Main paper path-fidelity metrics.
     for metric in PATH_METRICS:
         row[metric] = path_stats.get(metric)
+        for suffix in ("answer_correct", "answer_incorrect"):
+            key = f"{metric}_{suffix}"
+            row[key] = path_stats.get(key)
+            row[f"{key}_support"] = path_stats.get(f"{key}_support")
+    for suffix in ("answer_correct", "answer_incorrect"):
+        row[f"path_count_{suffix}"] = path_stats.get(f"count_{suffix}")
+
+    for metric in NAVIGATION_BEHAVIOR_METRICS:
+        row[metric] = answer_stats.get(metric)
+        row[f"{metric}_count"] = answer_stats.get(f"{metric}_count")
+        row[f"{metric}_support"] = answer_stats.get(f"{metric}_support")
 
     # Per-question means already produced by avg_dict() in the runner.
     for metric in EFFICIENCY_METRICS:
@@ -293,6 +334,12 @@ def main():
         if config.get("dataset") != args.dataset:
             continue
 
+        if config.get("split_label", "test") != args.split_label:
+            continue
+
+        if not args.include_annotation and graph_source(config) == "annotations":
+            continue
+
         # Skip sample/debug runs by default.
         if (
             not args.include_partial
@@ -363,7 +410,8 @@ def main():
         output = (
             args.results_root
             / "compiled"
-            / f"{args.dataset}.csv"
+            / (f"{args.dataset}.csv" if args.split_label == "test"
+               else f"{args.dataset}_{args.split_label}.csv")
         )
 
     output.parent.mkdir(
@@ -375,14 +423,34 @@ def main():
         "Model",
         "Prompting",
         "Format",
+        "GraphSource",
+        "SplitLabel",
+        "EntityDisplay",
+        "RelationDisplay",
+        "PromptStyle",
+        "PromptFingerprint",
         "Hop",
         "N",
         "Correct",
         "Accuracy",
         "PED",
+        "RTED",
         "RED",
         "F1_SG",
         "F1_REL",
+        *[
+            key
+            for metric in PATH_METRICS
+            for suffix in ("answer_correct", "answer_incorrect")
+            for key in (f"{metric}_{suffix}", f"{metric}_{suffix}_support")
+        ],
+        "path_count_answer_correct",
+        "path_count_answer_incorrect",
+        *[
+            key
+            for metric in NAVIGATION_BEHAVIOR_METRICS
+            for key in (metric, f"{metric}_count", f"{metric}_support")
+        ],
         "actual_llm_calls",
         "logical_decisions",
         "executed_graph_edges",

@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Resolve the next required role in the composition of Freebase relationships. A predicate may be relevant when traversed forward or backward; use its canonical meaning relative to the current entity and the available direction counts, if displayed. Counts do not reveal a specific destination. Select a listed relation that advances the required role, including mediator roles where applicable. Do not assume an inverse relation ID is present or choose a relation just because its name contains a familiar word.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If you select a relation, use stop: false; the controller will ask for a destination. If the current entity fully answers the question, use relation: null and stop: true.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

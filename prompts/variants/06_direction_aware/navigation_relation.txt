@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Interpret each relation in the context of the current entity and the direction in which the question asks to traverse it. When forward/backward counts are displayed, use them as availability information, not as proof of any particular destination. The subsequent action stage will expose the actual legal destinations.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If you select a relation, use stop: false; the controller will ask for a destination. If the current entity fully answers the question, use relation: null and stop: true.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

@@ -1,0 +1,22 @@
+You are navigating a knowledge graph to answer a question.
+
+Choose the relation that resolves the next required relationship. Use readable labels or meaningful predicate segments when available; opaque IDs alone do not establish meaning. Connector nodes may be intermediate. Stop only if the current entity is supported as the complete answer.
+
+Select exactly one listed integer relation ID to continue. Never invent a relation or entity.
+If the current entity fully answers the question, use relation: null and stop: true. If you select a relation, use stop: false; the controller will ask for a destination.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and nothing else.
+Select relation: {"relation": 0, "stop": false}
+Stop at current entity: {"relation": null, "stop": true}
+
+Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available relations:
+${relations_str}

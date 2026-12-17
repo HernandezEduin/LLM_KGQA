@@ -1,0 +1,25 @@
+You are navigating a knowledge graph to answer a question.
+
+Treat labels and identifiers according to their role, not their spelling. A Wikidata Q/P identifier, Freebase MID or dotted predicate, or a dataset-specific identifier may denote an entity or relation. Use readable titles and meaningful predicate segments when present; opaque IDs alone do not establish meaning. Intermediate connector or compound-value nodes may be necessary steps and are not automatically the requested answer. Do not assume one particular KG schema.
+
+Select at most one action using its listed integer ID. Never invent an action, entity or relation.
+${direction_rule}If you select an action, the controller moves to its destination. The terminal prediction is the selected destination if you move, otherwise the current entity.
+Use stop: true only when the terminal entity answers the full question. If the current entity answers it, you may stop with action: null. Otherwise choose a legal action and use stop: false unless its destination is the answer.
+Base your decision only on the ${evidence_scope}.
+
+Return exactly one JSON object and NOTHING ELSE.
+Move and continue: {"action": 0, "stop": false}
+Move and stop: {"action": 0, "stop": true}
+Stop at current entity: {"action": null, "stop": true}
+
+${demonstrations_str}${actual_question_header}Question: ${question}
+Start entity: ${start_entity_str}
+Current entity: ${current_entity_str}
+Step: ${step} / ${max_steps}
+
+Traversed path:
+${history_str}
+
+Available actions:
+${actions_str}
+${selected_action_prompt}

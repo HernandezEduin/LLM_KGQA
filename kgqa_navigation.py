@@ -30,6 +30,7 @@ from utils.kgqa_data_utils import (
 )
 from utils.kgqa_navigation_utils import (
     best_path_fidelity_score,
+    build_annotation_graph,
     number_to_shot_label,
     sample_navigation_demonstrations,
     validate_executed_path,
@@ -40,10 +41,14 @@ from utils.kgqa_statistics import (
     update_navigation_stats as update_stats,
 )
 from utils.kgqa_utils import load_title_maps
+from utils.navigation_prompt import DISPLAY_MODES
 from utils.kgqa_navigation_metrics import (
     aggregate_answer_metrics,
     aggregate_single_prediction_metrics,
+    aggregate_path_fidelity_by_answer,
     score_single_final_entity,
+    score_navigation_behavior,
+    NAVIGATION_BEHAVIOR_METRICS,
 )
 
 
@@ -137,6 +142,8 @@ def get_reference_paths(row, graph_scope=False):
         return flatten_reference_paths(row['Multi-Paths'])
     if 'Paths' in row and row['Paths'] != '':
         return flatten_reference_paths(row['Paths'])
+    if 'Path' in row and row['Path'] != '':
+        return flatten_reference_paths(row['Path'])
     return []
 
 
@@ -151,6 +158,11 @@ def get_reference_relation_chains(row, reference_paths=None):
         if chains:
             return chains
 
+    if 'Rel-Key' in row and row['Rel-Key'] != '':
+        chains = normalize_relation_chains(row['Rel-Key'])
+        if chains:
+            return chains
+
     chains = []
     seen = set()
     for path in reference_paths or []:
@@ -161,24 +173,31 @@ def get_reference_relation_chains(row, reference_paths=None):
     return chains
 
 
-def score_path_against_references(predicted_path, reference_paths, relation_chains):
+def score_path_against_references(
+    predicted_path, reference_paths, relation_chains, *,
+    start_entity=None, bidirectional=False, reference_directions=None,
+):
     """Match MINERVA multi-reference semantics for PED/F1_SG and RED/F1_REL."""
     if not reference_paths and not relation_chains:
         return None
 
     # Entity-level metrics are best-reference metrics over all candidate paths.
+    predicted_path = list(predicted_path)
     base_chain = relation_chains[0] if relation_chains else None
     result = best_path_fidelity_score(
         predicted_path,
         reference_paths,
         base_chain,
+        start_entity=start_entity,
+        bidirectional=bidirectional,
+        reference_directions=reference_directions,
     )
 
     if not relation_chains:
         relation_chains = get_reference_relation_chains({}, reference_paths)
 
     if relation_chains:
-        relation_scores = [
+        relation_scores = [result] + [
             best_path_fidelity_score(predicted_path, [], chain)
             for chain in relation_chains
         ]
@@ -260,6 +279,23 @@ def _family_macro_scores(scores, family_ids, family_sizes=None):
     return result
 
 
+def aggregate_family_path_fidelity(scores, correctness, family_ids, family_sizes=None):
+    """Condition on terminal correctness before computing family means."""
+    if not scores:
+        return None
+
+    def aggregate(subset, indices=None):
+        if indices is None:
+            return _family_macro_scores(subset, family_ids, family_sizes)
+        return _family_macro_scores(
+            subset,
+            [family_ids[i] for i in indices],
+            [family_sizes[i] for i in indices] if family_sizes is not None else None,
+        )
+
+    return aggregate_path_fidelity_by_answer(scores, correctness, aggregate)
+
+
 def aggregate_family_answer_metrics(scores, family_ids, family_sizes=None):
     """Family-macro counterpart of aggregate_answer_metrics."""
     result = _family_macro_scores(scores, family_ids, family_sizes)
@@ -270,6 +306,19 @@ def aggregate_family_answer_metrics(scores, family_ids, family_sizes=None):
     result['correct'] = sum(float(score.get('Hits1') or 0.0) for score in scores)
     result['accuracy'] = hits1 or 0.0
     return result
+
+
+def select_evaluation_split(qa_df, split_label):
+    """Select an exact non-training SplitLabel, with no silent fallback."""
+    if split_label not in {'test', 'dev', 'validation'}:
+        raise ValueError(f"Unsupported evaluation split: {split_label!r}")
+    if 'SplitLabel' not in qa_df.columns:
+        raise ValueError("QA file is missing the SplitLabel column.")
+    selected = qa_df[qa_df['SplitLabel'] == split_label].copy()
+    if selected.empty:
+        available = sorted(str(label) for label in qa_df['SplitLabel'].unique())
+        raise ValueError(f"No questions for split {split_label!r}; available labels: {available}.")
+    return selected
 
 
 def prepare_demonstration_frame(train_df):
@@ -335,6 +384,8 @@ def parse_args():
                         help='Path containing the dataset splits.')
     parser.add_argument('--dataset', type=str, default='mquake_single',
                         help='Name of the dataset to process.')
+    parser.add_argument('--split-label', choices=['test', 'dev', 'validation'], default='test',
+                        help='QA SplitLabel to evaluate; train remains reserved for demonstrations.')
     parser.add_argument('--hops', type=str, default='n',
                         help='QA dataset hop split to evaluate.')
     parser.add_argument('--triplets-file', type=str, default='triplets.txt',
@@ -346,7 +397,7 @@ def parse_args():
     parser.add_argument('--relation-id-col', type=str, default='Property',
                         help='Column name for relation ID in relation_data.csv.')
     parser.add_argument('--max-questions', type=int, default=None,
-                        help='Process only the first N test questions (must be positive).')
+                        help='Process only the first N questions in the selected split (must be positive).')
     parser.add_argument('--question-idxs', type=int, nargs='+', default=None,
                         help='Process only the questions at these indices (0-based). Overrides --max-questions.')
 
@@ -376,6 +427,16 @@ def parse_args():
     parser.add_argument('--max-actions', type=int, default=None,
                         help=('Optional cap for the number of options shown in a single prompt. '
                               'If exceeded, only the first N sorted options are shown to the LLM.'))
+    parser.add_argument('--entity-display', choices=DISPLAY_MODES, default='hybrid',
+                        help='Prompt entity references: hybrid (title and ID), title, or id.')
+    parser.add_argument('--relation-display', choices=DISPLAY_MODES, default='hybrid',
+                        help='Prompt relation references: hybrid (title and ID), title, or id.')
+    parser.add_argument('--graph-source', choices=['kg', 'annotations'], default='kg',
+                        help='Use the selected KG triplet file or a question-local graph of released annotated paths.')
+    parser.add_argument('--prompt-dir', type=Path, default=None,
+                        help='Directory containing navigation_tuple.txt and navigation_relation.txt (default: repo prompts/).')
+    parser.add_argument('--bidirectional', action='store_true',
+                        help='Allow traversal of both endpoints of canonical KG triplets.')
     parser.add_argument('--max-actions-policy', default='first', choices=['first', 'random', 'question-aware'], help='Policy used when --max-actions is exceeded.')
     parser.add_argument('--max-navigation-steps', type=int, default=4,
                         help='Maximum number of graph edges the model may traverse before termination.')
@@ -468,20 +529,28 @@ if __name__ == '__main__':
         args.relation_id_col,
     )
 
-    all_triplets_df = load_triplets(triplet_file)
-    all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
-    outgoing_index = build_outgoing_index(all_triplets) # TODO: Add an option to build bidirectional index for other datasets. For now, only outgoing edges are used for MQuAKE and kinship.
-    grapher = Grapher(all_triplets)
-    relation_index = grapher.get_relation_index() if args.n_shots > 0 else {}
+    annotation_only = args.graph_source == 'annotations'
+    # Annotation-only runs deliberately do not load the shared KG at all.
+    if annotation_only:
+        all_triplets = set()
+    else:
+        all_triplets_df = load_triplets(triplet_file)
+        all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
+    outgoing_index = build_outgoing_index(all_triplets, bidirectional=args.bidirectional)
+    grapher = Grapher(all_triplets, bidirectional=args.bidirectional)
+    relation_index = grapher.get_relation_index() if args.n_shots > 0 and not annotation_only else {}
 
     qa_all_df = load_pandas(qa_file)
     train_df = qa_all_df[qa_all_df['SplitLabel'] == 'train'].copy()
-    qa_df = qa_all_df[qa_all_df['SplitLabel'] == 'test'].copy() # TODO: Add an option to evaluate on validation split for hyperparameter tuning.
+    qa_df = select_evaluation_split(qa_all_df, args.split_label)
     if args.question_idxs is not None:
         qa_df = qa_df[qa_df['Question-Number'].isin(args.question_idxs)].copy()
         args.max_questions = len(qa_df)
     elif args.max_questions is not None:
         qa_df = qa_df.head(args.max_questions).copy()
+
+    if qa_df.empty:
+        raise ValueError(f"No questions selected for split {args.split_label!r} after applying question filters.")
 
     is_multi_answer = bool(
         not qa_df.empty
@@ -494,6 +563,11 @@ if __name__ == '__main__':
     has_graph_answers = 'Graph-Answer-Entity' in qa_df.columns
 
     qa_df = qa_df.reset_index(drop=False).rename(columns={'index': 'dataframe_index'})
+
+    if annotation_only:
+        # Fail before expensive model calls if any selected evaluation row lacks a valid annotation.
+        for _, row in qa_df.iterrows():
+            build_annotation_graph(row, args.bidirectional)
 
     model_profile = load_model_profile(args.model_config)
     validate_runtime_settings(
@@ -516,6 +590,9 @@ if __name__ == '__main__':
         max_output_tokens=args.max_output_tokens,
         use_think=args.use_think,
         debug=args.debug,
+        entity_display=args.entity_display,
+        relation_display=args.relation_display,
+        prompt_dir=args.prompt_dir,
     )
 
     demonstration_records = sample_navigation_demonstrations(
@@ -524,6 +601,8 @@ if __name__ == '__main__':
         relation_index=relation_index,
         n_shots=args.n_shots,
         seed=args.seed,
+        bidirectional=args.bidirectional,
+        annotation_only=annotation_only,
     )
     demonstration_prefix = client.format_navigation_demonstrations(
         demonstrations=demonstration_records,
@@ -533,6 +612,7 @@ if __name__ == '__main__':
         demo_history_mode=args.demo_history_mode,
         demo_max_actions=args.demo_max_actions,
         seed=args.seed,
+        bidirectional=args.bidirectional,
     )
     # Demonstration construction is complete; semantic test evaluation can rebuild
     # this index lazily later if a multi-answer row actually requires it.
@@ -547,8 +627,10 @@ if __name__ == '__main__':
     navigation_metric_scores = {
         section: {
             'path': [],
+            'path_correctness': [],
             'answer': [],
             'graph_path': [],
+            'graph_path_correctness': [],
             'graph_answer': [],
             'family_ids': [],
             'family_sizes': [],
@@ -569,10 +651,15 @@ if __name__ == '__main__':
             hop = get_row_value(row, 'Hops', args.hops)
             question_number = get_row_value(row, 'Question-Number', row_pos)
 
+            episode_triplets = build_annotation_graph(row, args.bidirectional) if annotation_only else all_triplets
+            episode_index = (
+                build_outgoing_index(episode_triplets, bidirectional=args.bidirectional)
+                if annotation_only else outgoing_index
+            )
             pred, navigation_history_txt, status_info = client.process_navigation_question(
                 question=question,
                 start_node=start_node,
-                outgoing_index=outgoing_index,
+                outgoing_index=episode_index,
                 entity_title=entity_title,
                 relation_title=relation_title,
                 max_steps=args.max_navigation_steps,
@@ -587,6 +674,7 @@ if __name__ == '__main__':
                 demonstration_prefix=demonstration_prefix,
                 n_shots=args.n_shots,
                 trace=pbar.write if args.show_navigation else None,
+                bidirectional=args.bidirectional,
             )
 
             predicted_path = status_info.get('predicted_path', [])
@@ -600,13 +688,15 @@ if __name__ == '__main__':
             reference_paths = get_reference_paths(row, graph_scope=False)
             graph_reference_paths = get_reference_paths(row, graph_scope=True)
             relation_chains = get_reference_relation_chains(row, reference_paths)
+            directions = _parse_literal(get_row_value(row, 'Direction')) if args.bidirectional else None
+            directions = directions or None
             reference_path_source = 'dataset_paths' if reference_paths else None
             graph_reference_path_source = 'graph_dataset_paths' if graph_reference_paths else None
 
             # Match MINERVA's reconstruction semantics when exhaustive entity-level
             # references are absent: enumerate all graph realizations for every
             # released relation-chain annotation and retain answer-consistent paths.
-            if not reference_paths and is_multi_answer and relation_chains:
+            if not annotation_only and not reference_paths and is_multi_answer and relation_chains:
                 seen_paths = set()
                 reconstructed = []
                 for relation_chain in relation_chains:
@@ -614,6 +704,7 @@ if __name__ == '__main__':
                         start_entity=start_node,
                         relation_chain=relation_chain,
                         target_entities=valid_answer_entities,
+                        directions=directions,
                     ):
                         key = tuple(tuple(edge) for edge in path)
                         if key not in seen_paths:
@@ -623,7 +714,7 @@ if __name__ == '__main__':
                 if reference_paths:
                     reference_path_source = 'lazy_relation_chain'
 
-            if has_graph_answers and not graph_reference_paths and relation_chains:
+            if not annotation_only and has_graph_answers and not graph_reference_paths and relation_chains:
                 seen_paths = set()
                 reconstructed = []
                 for relation_chain in relation_chains:
@@ -631,6 +722,7 @@ if __name__ == '__main__':
                         start_entity=start_node,
                         relation_chain=relation_chain,
                         target_entities=graph_answer_entities,
+                        directions=directions,
                     ):
                         key = tuple(tuple(edge) for edge in path)
                         if key not in seen_paths:
@@ -644,12 +736,18 @@ if __name__ == '__main__':
                 predicted_path,
                 reference_paths,
                 relation_chains,
+                start_entity=start_node,
+                bidirectional=args.bidirectional,
+                reference_directions=directions,
             )
             graph_path_score = (
                 score_path_against_references(
                     predicted_path,
                     graph_reference_paths,
                     relation_chains,
+                    start_entity=start_node,
+                    bidirectional=args.bidirectional,
+                    reference_directions=directions,
                 )
                 if has_graph_answers else None
             )
@@ -668,6 +766,15 @@ if __name__ == '__main__':
                 if has_graph_answers and final_entity is not None
                 else dict(missing_answer_score) if has_graph_answers else None
             )
+            answer_entity_score.update(score_navigation_behavior(
+                start_node, predicted_path, final_entity, valid_answer_entities,
+                episode_index, status_info.get('termination_reason'), args.bidirectional,
+            ))
+            if graph_answer_entity_score is not None:
+                graph_answer_entity_score.update(score_navigation_behavior(
+                    start_node, predicted_path, final_entity, graph_answer_entities,
+                    episode_index, status_info.get('termination_reason'), args.bidirectional,
+                ))
             correct = bool(answer_entity_score.get('Hits1'))
             graph_correct = (
                 bool(graph_answer_entity_score.get('Hits1'))
@@ -683,12 +790,14 @@ if __name__ == '__main__':
             for section in metric_sections:
                 if path_score is not None:
                     navigation_metric_scores[section]['path'].append(path_score)
+                    navigation_metric_scores[section]['path_correctness'].append(correct)
                     if has_family_metadata:
                         navigation_metric_scores[section]['path_family_ids'].append(family_id)
                         navigation_metric_scores[section]['path_family_sizes'].append(family_size)
                 navigation_metric_scores[section]['answer'].append(answer_entity_score)
                 if graph_path_score is not None:
                     navigation_metric_scores[section]['graph_path'].append(graph_path_score)
+                    navigation_metric_scores[section]['graph_path_correctness'].append(graph_correct)
                     if has_family_metadata:
                         navigation_metric_scores[section]['graph_path_family_ids'].append(family_id)
                         navigation_metric_scores[section]['graph_path_family_sizes'].append(family_size)
@@ -718,7 +827,8 @@ if __name__ == '__main__':
                 predicted_path,
                 start_node,
                 final_entity,
-                all_triplets,
+                episode_triplets,
+                bidirectional=args.bidirectional,
             )
             episode = {
                 'question_index': question_number,
@@ -727,6 +837,7 @@ if __name__ == '__main__':
                 'question': question,
                 'dataset': args.dataset,
                 'hop_split': args.hops,
+                'split_label': args.split_label,
                 'hops': hop,
                 'start_entity': start_node,
                 'start_entity_label': entity_title.get(start_node, start_node),
@@ -798,6 +909,16 @@ if __name__ == '__main__':
                 'graph_final_entity_score': graph_answer_entity_score,
                 'path_validation': path_validation,
                 'graph_directionality': status_info.get('graph_directionality', 'outgoing'),
+                'graph_source': args.graph_source,
+                'annotation_triplet_count': len(episode_triplets) if annotation_only else None,
+                'explicit_stop_at_answer': (
+                    status_info.get('termination_reason') == 'llm_stop'
+                    and final_entity in valid_answer_entities
+                ),
+                'automatic_termination_at_answer': (
+                    status_info.get('termination_reason') in {'no_actions', 'max_steps'}
+                    and final_entity in valid_answer_entities
+                ),
                 'max_actions_exceeded': bool(status_info.get('max_actions_exceeded')),
                 'max_actions_truncated': bool(status_info.get('max_actions_truncated')),
                 'max_actions_truncations': compact_max_actions_truncations(
@@ -833,12 +954,15 @@ if __name__ == '__main__':
 
     for section, metric_values in navigation_metric_scores.items():
         # Backward-compatible primary metrics: released references, instance-micro.
-        statistics[section]['path_fidelity'] = aggregate_single_prediction_metrics(metric_values['path'])
+        statistics[section]['path_fidelity'] = aggregate_path_fidelity_by_answer(
+            metric_values['path'], metric_values['path_correctness'],
+        )
         statistics[section]['final_entity'] = aggregate_answer_metrics(metric_values['answer'])
 
         if has_family_metadata:
-            statistics[section]['path_fidelity_family_macro'] = _family_macro_scores(
+            statistics[section]['path_fidelity_family_macro'] = aggregate_family_path_fidelity(
                 metric_values['path'],
+                metric_values['path_correctness'],
                 metric_values['path_family_ids'],
                 metric_values['path_family_sizes'] if has_family_sizes else None,
             )
@@ -849,15 +973,16 @@ if __name__ == '__main__':
             )
 
         if has_graph_answers:
-            statistics[section]['graph_path_fidelity'] = aggregate_single_prediction_metrics(
-                metric_values['graph_path']
+            statistics[section]['graph_path_fidelity'] = aggregate_path_fidelity_by_answer(
+                metric_values['graph_path'], metric_values['graph_path_correctness'],
             )
             statistics[section]['graph_final_entity'] = aggregate_answer_metrics(
                 metric_values['graph_answer']
             )
             if has_family_metadata:
-                statistics[section]['graph_path_fidelity_family_macro'] = _family_macro_scores(
+                statistics[section]['graph_path_fidelity_family_macro'] = aggregate_family_path_fidelity(
                     metric_values['graph_path'],
+                    metric_values['graph_path_correctness'],
                     metric_values['graph_path_family_ids'],
                     metric_values['graph_path_family_sizes'] if has_family_sizes else None,
                 )
@@ -876,7 +1001,7 @@ if __name__ == '__main__':
     overall_entity = statistics['overall']['final_entity']
     print(
         'Navigation Metrics (Answer / instance-micro): '
-        f"PED={overall_path.get('PED')}, "
+        f"PED={overall_path.get('PED')}, RTED={overall_path.get('RTED')}, "
         f"RED={overall_path.get('RED')}, "
         f"F1_SG={overall_path.get('F1_SG')}, "
         f"F1_REL={overall_path.get('F1_REL')}, "
@@ -886,12 +1011,19 @@ if __name__ == '__main__':
         f"relation_exact={overall_path.get('relation_chain_exact_match')}, "
         f"triplet_f1={overall_path.get('triplet_f1')}"
     )
+    print(
+        "Navigation Behavior (Answer / instance-micro): "
+        + ", ".join(
+            f"{metric}={overall_entity.get(metric)}"
+            for metric in NAVIGATION_BEHAVIOR_METRICS
+        )
+    )
     if has_family_metadata:
         family_path = statistics['overall'].get('path_fidelity_family_macro') or {}
         family_entity = statistics['overall'].get('final_entity_family_macro') or {}
         print(
             'Navigation Metrics (Answer / family-macro): '
-            f"PED={family_path.get('PED')}, "
+            f"PED={family_path.get('PED')}, RTED={family_path.get('RTED')}, "
             f"RED={family_path.get('RED')}, "
             f"F1_SG={family_path.get('F1_SG')}, "
             f"F1_REL={family_path.get('F1_REL')}, "
@@ -903,7 +1035,7 @@ if __name__ == '__main__':
         graph_entity = statistics['overall'].get('graph_final_entity') or {}
         print(
             'Navigation Metrics (Graph-Answer / instance-micro): '
-            f"PED={graph_path.get('PED')}, "
+            f"PED={graph_path.get('PED')}, RTED={graph_path.get('RTED')}, "
             f"RED={graph_path.get('RED')}, "
             f"F1_SG={graph_path.get('F1_SG')}, "
             f"F1_REL={graph_path.get('F1_REL')}, "
@@ -915,7 +1047,7 @@ if __name__ == '__main__':
             graph_family_entity = statistics['overall'].get('graph_final_entity_family_macro') or {}
             print(
                 'Navigation Metrics (Graph-Answer / family-macro): '
-                f"PED={graph_family_path.get('PED')}, "
+                f"PED={graph_family_path.get('PED')}, RTED={graph_family_path.get('RTED')}, "
                 f"RED={graph_family_path.get('RED')}, "
                 f"F1_SG={graph_family_path.get('F1_SG')}, "
                 f"F1_REL={graph_family_path.get('F1_REL')}, "
@@ -935,16 +1067,22 @@ if __name__ == '__main__':
     os.makedirs(result_path, exist_ok=True)
     model_name = model_profile.result_name
 
+    split_suffix = f"_split{args.split_label}" if args.split_label != 'test' else ''
     question_limit_suffix = f"_questions{len(qa_df)}" if args.max_questions is not None else ''
     hybrid_suffix = f"_hybrid{args.hybrid_threshold}" if args.navigation_approach == 'hybrid' else ''
     max_actions_suffix = (f"_maxactions{args.max_actions}_pol{args.max_actions_policy}"
                           if args.max_actions is not None else '_fullactions')
     structured_suffix = '_structured' if args.structured_output else '_unstructured'
+    direction_suffix = '_bidirectional' if args.bidirectional else ''
+    graph_suffix = '_annotations' if annotation_only else ''
+    display_suffix = f"_ent{args.entity_display}_rel{args.relation_display}"
+    prompt_suffix = f"_prompt{client.prompt_style.fingerprint[:12]}"
     results_file = os.path.join(
         result_path,
         f"results_{args.hops}hop_{model_name}_{args.navigation_approach}_mem{args.memory_approach}_"
         f"steps{args.max_navigation_steps}{hybrid_suffix}"
-        f"{max_actions_suffix}{structured_suffix}{question_limit_suffix}_seed{args.seed}.json",
+        f"{max_actions_suffix}{structured_suffix}{direction_suffix}{graph_suffix}"
+        f"{display_suffix}{prompt_suffix}{split_suffix}{question_limit_suffix}_seed{args.seed}.json",
     )
 
     payload = {
@@ -962,6 +1100,7 @@ if __name__ == '__main__':
             'seed': args.seed,
             'dataset': args.dataset,
             'hop_split': args.hops,
+            'split_label': args.split_label,
             'data_dir': args.data_dir,
             'navigation_approach': args.navigation_approach,
             'memory_approach': args.memory_approach,
@@ -977,7 +1116,14 @@ if __name__ == '__main__':
             'hybrid_threshold': args.hybrid_threshold,
             'max_parse_retries': args.max_parse_retries,
             'structured_output': args.structured_output,
-            'graph_directionality': 'outgoing',
+            'graph_directionality': 'bidirectional' if args.bidirectional else 'outgoing',
+            'graph_source': args.graph_source,
+            'triplets_file': None if annotation_only else args.triplets_file,
+            'entity_display': args.entity_display,
+            'relation_display': args.relation_display,
+            'prompt_dir': str(client.prompt_style.directory),
+            'prompt_template_hashes': client.prompt_style.hashes,
+            'prompt_fingerprint': client.prompt_style.fingerprint,
             'title_mapping': title_mapping_status,
             'max_questions': args.max_questions,
             'has_family_metadata': has_family_metadata,

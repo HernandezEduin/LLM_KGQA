@@ -21,8 +21,8 @@ from utils.basic import load_pandas, load_triplets
 from utils.graph_utils import Grapher
 from utils.kgqa_data_utils import (
     get_row_value,
+    get_annotation_paths,
     normalize_answer_entities,
-    normalize_reference_paths,
     normalize_relation_chain,
     to_jsonable,
 )
@@ -124,14 +124,17 @@ def answer_text_correct(prediction, gold_answer):
 
 
 def reference_data(row, grapher, gold_entities):
-    paths = normalize_reference_paths(get_row_value(row, "Paths"))
-    relation_chain = normalize_relation_chain(get_row_value(row, "Path-Key"))
+    paths = get_annotation_paths(row)
+    relation_chain = normalize_relation_chain(
+        get_row_value(row, "Path-Key") or get_row_value(row, "Rel-Key")
+    )
     source = "dataset_paths" if paths else None
     if not paths and relation_chain:
         paths = grapher.find_paths_by_relation_chain(
             start_entity=str(row["Source-Entity"]),
             relation_chain=relation_chain,
             target_entities=gold_entities,
+            directions=(normalize_relation_chain(get_row_value(row, "Direction")) or None) if grapher.bidirectional else None,
         )
         if paths:
             source = "lazy_relation_chain"
@@ -165,7 +168,7 @@ def main():
     dataset_dir = os.path.join(args.data_dir, args.dataset)
     all_triplets = set(map(tuple, load_triplets(os.path.join(dataset_dir, "triplets.txt")).values))
     graph = LocalToGGraph(all_triplets)
-    grapher = Grapher(all_triplets)
+    grapher = Grapher(all_triplets, bidirectional=args.bidirectional)
     entity_title, relation_title, mapping_status = load_title_maps(
         os.path.join(dataset_dir, "node_data.csv"),
         os.path.join(dataset_dir, "relation_data.csv"),
@@ -374,7 +377,11 @@ def main():
             if text_correct:
                 answer_score = {"Hits1": 1.0, "MRR": None, "final_entity_correct": 1.0}
             beam_score = score_answer_set(result.frontier, gold)
-            path_score = best_path_fidelity_score(top1_path, reference_paths, relation_chain)
+            path_score = best_path_fidelity_score(
+                top1_path, reference_paths, relation_chain,
+                start_entity=start, bidirectional=args.bidirectional,
+                reference_directions=(normalize_relation_chain(get_row_value(row, "Direction")) or None) if args.bidirectional else None,
+            )
             path_validation = (
                 validate_executed_path(top1_path, start, top1_entity, all_triplets)
                 if not args.bidirectional

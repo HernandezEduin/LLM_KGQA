@@ -10,7 +10,7 @@ Navigation result artifacts include:
 - aggregate statistics;
 - per-question episode records;
 - selected actions and readable executed paths;
-- path-fidelity and final-entity metrics;
+- path-fidelity, final-entity, and navigation behavior metrics;
 - title-mapping status;
 - action-truncation metadata;
 - context-window metadata.
