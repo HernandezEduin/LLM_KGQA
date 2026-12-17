@@ -404,29 +404,26 @@ def score_path_fidelity_against_references(
             score["triplet_prefix_recall"],
         ),
     )
-    relation_reference = reference_relation_chain
-    if relation_reference is None:
-        relation_reference = relation_sequence(
-            remove_control_edges(reference_paths[0], control_relations)
-        )
-    relation_scores = score_path_fidelity(
-        predicted_path,
-        reference_relation_chain=relation_reference,
-        control_relations=control_relations,
-    )
+    relation_scores = list(per_reference)
+    if reference_relation_chain is not None:
+        relation_scores.append(score_path_fidelity(
+            predicted_path,
+            reference_relation_chain=reference_relation_chain,
+            control_relations=control_relations,
+        ))
 
     rted_values = [score["RTED"] for score in per_reference if score["RTED"] is not None]
     combined: MetricScores = dict(best_diagnostic)
     combined.update({
         "RTED": min(rted_values) if rted_values else None,
         "PED": min(score["PED"] for score in per_reference if score["PED"] is not None),
-        "RED": relation_scores["RED"],
+        "RED": min(score["RED"] for score in relation_scores),
         "F1_SG": max(
             score["F1_SG"] for score in per_reference if score["F1_SG"] is not None
         ),
-        "F1_REL": relation_scores["F1_REL"],
-        "relation_chain_exact_match": relation_scores["relation_chain_exact_match"],
-        "relation_prefix_recall": relation_scores["relation_prefix_recall"],
+        "F1_REL": max(score["F1_REL"] for score in relation_scores),
+        "relation_chain_exact_match": max(score["relation_chain_exact_match"] for score in relation_scores),
+        "relation_prefix_recall": max(score["relation_prefix_recall"] for score in relation_scores),
     })
     return combined
 

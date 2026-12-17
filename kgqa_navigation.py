@@ -182,6 +182,7 @@ def score_path_against_references(
         return None
 
     # Entity-level metrics are best-reference metrics over all candidate paths.
+    predicted_path = list(predicted_path)
     base_chain = relation_chains[0] if relation_chains else None
     result = best_path_fidelity_score(
         predicted_path,
@@ -196,7 +197,7 @@ def score_path_against_references(
         relation_chains = get_reference_relation_chains({}, reference_paths)
 
     if relation_chains:
-        relation_scores = [
+        relation_scores = [result] + [
             best_path_fidelity_score(predicted_path, [], chain)
             for chain in relation_chains
         ]
