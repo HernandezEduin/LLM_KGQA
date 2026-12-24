@@ -30,6 +30,12 @@
       "triplets_file": "source_triplets.txt",
       "qa_file_prefix": "source",
       "result_suffix": "source"
+    },
+    "annotations": {
+      "graph_source": "annotations",
+      "triplets_file": null,
+      "qa_file_prefix": "filtered",
+      "result_suffix": "annotations"
     }
   }
 }

@@ -10,7 +10,7 @@
     "context_window": 32768,
     "entity_id_col": "EID",
     "relation_id_col": "RID",
-    "bidirectional": false,
+    "bidirectional": true,
     "entity_display": "hybrid",
     "relation_display": "hybrid",
     "max_actions_policy": "first"

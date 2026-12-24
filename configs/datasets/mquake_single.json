@@ -24,6 +24,18 @@
       "triplets_file": "triplets.txt",
       "qa_file_prefix": "",
       "result_suffix": ""
+    },
+    "seeds": {
+      "graph_source": "kg",
+      "triplets_file": "seeds.txt",
+      "qa_file_prefix": "",
+      "result_suffix": "seeds"
+    },
+    "annotations": {
+      "graph_source": "annotations",
+      "triplets_file": null,
+      "qa_file_prefix": "",
+      "result_suffix": "annotations"
     }
   }
 }

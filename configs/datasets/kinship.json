@@ -24,6 +24,12 @@
       "triplets_file": "triplets.txt",
       "qa_file_prefix": "",
       "result_suffix": ""
+    },
+    "annotations": {
+      "graph_source": "annotations",
+      "triplets_file": null,
+      "qa_file_prefix": "",
+      "result_suffix": "annotations"
     }
   }
 }
