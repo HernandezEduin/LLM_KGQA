@@ -1,5 +1,6 @@
 """Navigation-specific KGQA helpers shared outside the run script."""
 
+import json
 from random import Random
 from typing import Any
 
@@ -244,6 +245,29 @@ def is_executable_gold_path(
         except ValueError:
             return False
     return bool(path)
+
+
+def load_navigation_demonstrations(
+    demonstration_file,
+    outgoing_index: OutgoingIndex,
+    n_shots: int,
+    bidirectional: bool = False,
+) -> NavigationDemonstrationList:
+    """Load predefined demonstrations and validate their KG trajectories."""
+    with open(demonstration_file, encoding='utf-8') as stream:
+        demonstrations = json.load(stream)
+    if len(demonstrations) < n_shots:
+        raise ValueError(f'Requested {n_shots} demonstrations, but only {len(demonstrations)} provided.')
+    demonstrations = demonstrations[:n_shots]
+    for demo in demonstrations:
+        path = [tuple(edge) for edge in demo['path']]
+        if not is_executable_gold_path(demo['start_node'], path, outgoing_index, bidirectional):
+            raise ValueError(f"Demonstration {demo['question_index']} has a non-executable path.")
+        if path_terminal_entity(demo['start_node'], path, bidirectional) not in demo['answer_entities']:
+            raise ValueError(f"Demonstration {demo['question_index']} does not terminate at an answer.")
+        demo['path'] = path
+        demo['path_length'] = len(path)
+    return demonstrations
 
 
 def sample_navigation_demonstrations(

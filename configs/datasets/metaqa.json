@@ -13,7 +13,8 @@
     "bidirectional": true,
     "entity_display": "hybrid",
     "relation_display": "hybrid",
-    "max_actions_policy": "first"
+    "max_actions_policy": "first",
+    "demonstration_file": "configs/demonstrations/metaqa.json"
   },
   "default_variant": "original",
   "pair_graph_qa": false,

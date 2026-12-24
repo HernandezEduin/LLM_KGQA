@@ -31,6 +31,7 @@ from utils.kgqa_data_utils import (
 from utils.kgqa_navigation_utils import (
     best_path_fidelity_score,
     build_annotation_graph,
+    load_navigation_demonstrations,
     number_to_shot_label,
     sample_navigation_demonstrations,
     validate_executed_path,
@@ -442,6 +443,8 @@ def parse_args():
                         help='Maximum number of graph edges the model may traverse before termination.')
     parser.add_argument('--n-shots', type=int, default=0,
                         help='Number of complete solved train trajectories to prepend as navigation demonstrations.')
+    parser.add_argument('--demonstration-file', type=Path, default=None,
+                        help='Optional JSON file containing predefined navigation demonstrations.')
     parser.add_argument('--demo-history-mode', type=str, default='full',
                         choices=['full', 'last', 'random'],
                         help='History shown inside demonstrated hops: full path, last hop, or one seeded random hop.')
@@ -538,7 +541,7 @@ if __name__ == '__main__':
         all_triplets = set(tuple(triplet) for triplet in all_triplets_df.values)
     outgoing_index = build_outgoing_index(all_triplets, bidirectional=args.bidirectional)
     grapher = Grapher(all_triplets, bidirectional=args.bidirectional)
-    relation_index = grapher.get_relation_index() if args.n_shots > 0 and not annotation_only else {}
+    relation_index = grapher.get_relation_index() if args.n_shots > 0 and not annotation_only and args.demonstration_file is None else {}
 
     qa_all_df = load_pandas(qa_file)
     train_df = qa_all_df[qa_all_df['SplitLabel'] == 'train'].copy()
@@ -595,15 +598,24 @@ if __name__ == '__main__':
         prompt_dir=args.prompt_dir,
     )
 
-    demonstration_records = sample_navigation_demonstrations(
-        train_df=prepare_demonstration_frame(train_df.reset_index(drop=True)),
-        outgoing_index=outgoing_index,
-        relation_index=relation_index,
-        n_shots=args.n_shots,
-        seed=args.seed,
-        bidirectional=args.bidirectional,
-        annotation_only=annotation_only,
-    )
+    if args.n_shots > 0 and args.demonstration_file is not None:
+        if annotation_only:
+            raise ValueError('Predefined demonstrations require the full KG.')
+        demonstration_records = load_navigation_demonstrations(
+            args.demonstration_file, outgoing_index, args.n_shots, args.bidirectional,
+        )
+        if not all(demo['question_index'] in train_df['Question-Number'].values for demo in demonstration_records):
+            raise ValueError('Predefined demonstrations must belong to the training split.')
+    else:
+        demonstration_records = sample_navigation_demonstrations(
+            train_df=prepare_demonstration_frame(train_df.reset_index(drop=True)),
+            outgoing_index=outgoing_index,
+            relation_index=relation_index,
+            n_shots=args.n_shots,
+            seed=args.seed,
+            bidirectional=args.bidirectional,
+            annotation_only=annotation_only,
+        )
     demonstration_prefix = client.format_navigation_demonstrations(
         demonstrations=demonstration_records,
         outgoing_index=outgoing_index,

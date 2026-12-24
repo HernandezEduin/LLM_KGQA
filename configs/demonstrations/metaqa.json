@@ -1,0 +1,32 @@
+[
+  {
+    "question_index": 357890,
+    "hop_hint": 3,
+    "question": "Who is listed as screenwriter of the movies directed by the The Quiet Earth director",
+    "start_node": "e39149",
+    "answer_entities": [
+      "e42730",
+      "e04346",
+      "e03436",
+      "e24155"
+    ],
+    "path": [
+      [
+        "e39149",
+        "r6",
+        "e04346"
+      ],
+      [
+        "e00407",
+        "r6",
+        "e04346"
+      ],
+      [
+        "e00407",
+        "r4",
+        "e03436"
+      ]
+    ],
+    "path_length": 3
+  }
+]

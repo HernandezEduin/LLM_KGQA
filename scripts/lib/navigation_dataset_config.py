@@ -68,7 +68,9 @@ def load_card(path, dataset):
         "hops", "max_navigation_steps", "max_actions", "context_window",
         "entity_id_col", "relation_id_col", "bidirectional",
         "entity_display", "relation_display", "max_actions_policy",
-    ))
+    ), ("demonstration_file",))
+    if "demonstration_file" in nav:
+        text(nav["demonstration_file"], "navigation.demonstration_file")
     text(nav["hops"], "navigation.hops")
     for field in ("entity_id_col", "relation_id_col"):
         # A null column means the dataset has no corresponding title map.
@@ -202,6 +204,8 @@ def card_arguments(card, requested, runner_args, env):
         args.extend(("--triplets-file", variant["triplets_file"]))
     if prefix:
         args.extend(("--qa-file-prefix", prefix))
+    if nav.get("demonstration_file"):
+        args.extend(("--demonstration-file", nav["demonstration_file"]))
     if bidirectional == "true":
         args.append("--bidirectional")
     return [selected, card["kg_schema"], variant["result_suffix"], *args]
